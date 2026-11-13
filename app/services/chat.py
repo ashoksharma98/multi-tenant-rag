@@ -1,0 +1,136 @@
+import time
+import uuid
+from typing import Annotated, List, Tuple
+
+from fastapi import Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.dependencies import get_tenant_db
+from app.core.tokens import count_message_tokens, count_text_tokens
+from app.models.chat import ChatMessage, ChatSession, MessageRole
+from app.models.document import DocumentChunk
+from app.services.credits import CreditService
+from app.services.embedding import BaseEmbeddingService
+from app.services.llm import BaseLLMService
+from app.services.rag import RAGService
+
+
+class ChatService:
+    """Owns chat session CRUD and the grounded-reply orchestration behind
+    POST /chat/sessions/{id}/messages."""
+
+    def __init__(self, db: AsyncSession):
+        self.db = db
+
+    async def create_session(self, tenant_id: uuid.UUID, title: str | None) -> ChatSession:
+        session = ChatSession(title=title or "New Conversation", tenant_id=tenant_id)
+        self.db.add(session)
+        await self.db.commit()
+        await self.db.refresh(session)
+        return session
+
+    async def list_sessions(self, tenant_id: uuid.UUID) -> List[ChatSession]:
+        query = (
+            select(ChatSession)
+            .where(ChatSession.tenant_id == tenant_id)
+            .order_by(ChatSession.updated_at.desc())
+        )
+        result = await self.db.execute(query)
+        return list(result.scalars().all())
+
+    async def get_session_with_messages(
+        self, tenant_id: uuid.UUID, session_id: uuid.UUID
+    ) -> ChatSession:
+        query = (
+            select(ChatSession)
+            .options(selectinload(ChatSession.messages))
+            .where(ChatSession.id == session_id, ChatSession.tenant_id == tenant_id)
+        )
+        result = await self.db.execute(query)
+        session = result.scalar_one_or_none()
+        if not session:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat session not found.")
+        return session
+
+    async def delete_session(self, tenant_id: uuid.UUID, session_id: uuid.UUID) -> None:
+        session = await self._get_session(tenant_id, session_id)
+        await self.db.delete(session)
+        await self.db.commit()
+
+    async def _get_session(self, tenant_id: uuid.UUID, session_id: uuid.UUID) -> ChatSession:
+        query = select(ChatSession).where(
+            ChatSession.id == session_id, ChatSession.tenant_id == tenant_id
+        )
+        result = await self.db.execute(query)
+        session = result.scalar_one_or_none()
+        if not session:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat session not found.")
+        return session
+
+    async def send_message(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID,
+        message: str,
+        top_k: int,
+        embedder: BaseEmbeddingService,
+        llm: BaseLLMService,
+    ) -> Tuple[str, List[Tuple[DocumentChunk, float]]]:
+        """
+        Verifies the session, runs grounded RAG over the full conversation
+        history, persists both the user and assistant messages, charges the
+        tenant for the real usage, and returns (answer, source_chunks).
+        """
+        await self._get_session(tenant_id, session_id)
+
+        msg_query = (
+            select(ChatMessage)
+            .where(ChatMessage.session_id == session_id)
+            .order_by(ChatMessage.created_at.asc())
+        )
+        msg_res = await self.db.execute(msg_query)
+        chat_history = [
+            {"role": msg.role.value, "content": msg.content}
+            for msg in msg_res.scalars().all()
+        ]
+
+        rag_service = RAGService(db=self.db, embedding_service=embedder, llm_service=llm)
+        start = time.perf_counter()
+        answer, chunks, prompt_messages = await rag_service.answer_query(
+            query=message, tenant_id=tenant_id, top_k=top_k, chat_history=chat_history,
+        )
+        latency_ms = (time.perf_counter() - start) * 1000
+
+        self.db.add_all(
+            [
+                ChatMessage(
+                    session_id=session_id, tenant_id=tenant_id, role=MessageRole.USER, content=message
+                ),
+                ChatMessage(
+                    session_id=session_id, tenant_id=tenant_id, role=MessageRole.ASSISTANT, content=answer
+                ),
+            ]
+        )
+        await self.db.commit()
+
+        await CreditService(self.db).charge(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            endpoint="chat.message",
+            query_text=message,
+            prompt_tokens=count_message_tokens(prompt_messages),
+            completion_tokens=count_text_tokens(answer),
+            embedding_tokens=count_text_tokens(message),
+            chunks_retrieved=len(chunks),
+            latency_ms=latency_ms,
+        )
+
+        return answer, chunks
+
+
+def get_chat_service(db: Annotated[AsyncSession, Depends(get_tenant_db)]) -> ChatService:
+    return ChatService(db)

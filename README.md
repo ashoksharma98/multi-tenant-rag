@@ -1,0 +1,253 @@
+# Multi-Tenant Enterprise AI Engine
+
+A production-grade, multi-tenant **Retrieval-Augmented Generation (RAG) platform**: tenants upload documents, which are parsed, chunked, embedded, and made searchable; users then chat with an LLM that answers grounded in their own tenant's documents — with no cross-tenant data leakage, automatic LLM provider failover, usage-based credit billing, and a full React frontend on top.
+
+Built as an end-to-end systems project: async API design, background job processing, vector + full-text hybrid search, multi-provider LLM resilience, and a typed frontend consuming all of it — not a notebook or a single-file demo.
+
+## Table of Contents
+
+- [Features](#features)
+- [Architecture](#architecture)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [API Overview](#api-overview)
+- [Environment Variables](#environment-variables)
+- [Engineering Highlights](#engineering-highlights)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [License](#license)
+
+## Features
+
+**Multi-tenancy & Auth**
+- Email/password signup (creates a new tenant + its first admin) and login
+- JWT access tokens + rotating, single-use refresh tokens (old token revoked the moment a new one is issued)
+- Role-based access control (`admin` / `member`) enforced server-side on every protected route
+- Admin-only teammate invites (token-based accept flow)
+- Every row in the schema is tenant-scoped; every query is filtered by the tenant resolved from the caller's JWT, never from a client-supplied header
+
+**Document Ingestion & RAG**
+- Upload PDF / TXT / Markdown documents per tenant
+- Async pipeline (Celery): extract text → chunk → embed → store, so uploads return immediately instead of blocking on LLM calls
+- **Content-based deduplication** — SHA-256 hash of the file bytes, unique per tenant; re-uploading identical content reuses the existing document and does zero extra embedding work, with a race-safe insert path for concurrent duplicate uploads
+- **Hybrid search**: dense vector similarity (pgvector cosine distance) fused with sparse full-text search (Postgres `tsvector`/`websearch_to_tsquery`) via Reciprocal Rank Fusion
+- Grounded chat: multi-turn sessions with persisted history, or one-shot RAG queries, both with cited source chunks
+- Token-by-token SSE streaming for RAG responses
+
+**LLM Resilience**
+- Pluggable LLM providers (Groq, Azure OpenAI); when more than one is configured, requests automatically fail over from one to the other
+- Redis-backed circuit breaker — a provider that's failed repeatedly is skipped for a cooldown window instead of being retried (and timed out) on every request
+- Streaming responses only fail over *before* the first token is emitted, so a response is never spliced from two different models mid-stream
+
+**Billing / Credits**
+- Per-tenant credit ledger (trial grant, recurring refills, usage debits) — the source of truth is an append-only transaction log, with a denormalized balance column for fast reads
+- Token-based cost calculation (prompt/completion/embedding tokens priced independently), charged post-hoc once the real usage is known
+- Admission control: requests are blocked with `402 Payment Required` once a tenant's balance or trial has run out
+
+**Observability**
+- Every AI-costly request (chat, RAG, search, ingestion) logs tokens, cost, latency, and chunks retrieved to a queryable usage log
+- Aggregate usage summary per tenant (total queries, tokens, credits, average latency)
+
+**Frontend**
+- React 19 + TypeScript SPA covering every backend capability above: Dashboard, Documents (upload/status/detail), persistent multi-session Chat, Explore (streaming Ask-AI + raw hybrid search), Team (invites), Usage Logs
+- Minimal, consistent design system (Tailwind v4), typed API client with automatic refresh-token rotation and request de-duplication
+
+## Architecture
+
+```
+                         ┌─────────────────────┐
+                         │   React SPA (Vite)   │
+                         │  TanStack Query, RHF  │
+                         └──────────┬───────────┘
+                                    │ /api/v1/* (JWT bearer)
+                                    ▼
+                         ┌─────────────────────┐
+                         │   FastAPI (async)    │
+                         │ CORS → rate limit →  │
+                         │   auth → route        │
+                         └───┬───────────┬──────┘
+                              │           │
+                 enqueue job  │           │ sync reads/writes
+                              ▼           ▼
+                    ┌──────────────┐  ┌─────────────────────┐
+                    │ Redis         │  │ PostgreSQL + pgvector│
+                    │ (broker,      │  │ tenants, users, docs, │
+                    │  rate limit,  │  │ chunks(vector), chat, │
+                    │  circuit      │  │ credits, usage logs   │
+                    │  breaker)     │  └─────────────────────┘
+                    └──────┬───────┘
+                           │
+                           ▼
+                 ┌──────────────────────┐
+                 │   Celery worker       │
+                 │ extract → chunk →     │
+                 │ embed → store         │
+                 └───────────┬──────────┘
+                             │
+                 ┌───────────┴────────────┐
+                 ▼                        ▼
+         ┌──────────────┐        ┌──────────────────┐
+         │ Groq (LLM)    │◄──────►│ Azure OpenAI       │
+         │               │ failover│ (LLM + embeddings) │
+         └──────────────┘        └──────────────────┘
+```
+
+Uploads return as soon as the `Document` row is created (`202 Accepted`); the actual extract/chunk/embed work happens out-of-band in the Celery worker, with the frontend polling status until it settles.
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| API | FastAPI, Pydantic v2, async SQLAlchemy 2.0 |
+| Database | PostgreSQL + pgvector (vector similarity) + native full-text search |
+| Migrations | Alembic |
+| Background jobs | Celery + Redis |
+| Auth | PyJWT, bcrypt |
+| LLM / Embeddings | Groq SDK, Azure OpenAI SDK |
+| Document parsing | pdfplumber / pypdf, tiktoken for token counting |
+| Frontend | React 19, TypeScript, Vite |
+| Frontend state | TanStack Query (server state), Zustand (auth state) |
+| Frontend forms | react-hook-form + zod |
+| Styling | Tailwind CSS v4 |
+| Tooling | `uv` (Python package/venv manager), Docker Compose |
+
+## Project Structure
+
+```
+app/
+├── api/
+│   ├── dependencies.py       # auth, tenant scoping, LLM/embedding provider wiring
+│   └── v1/endpoints/         # auth, tenants, documents, search, rag, chat, analytics
+├── core/                     # config, security (JWT/bcrypt), rate limiting,
+│                              # circuit breaker, Celery app, Redis client
+├── db/                       # async engine/session management
+├── models/                   # SQLAlchemy ORM models
+├── schemas/                  # Pydantic request/response schemas
+├── services/                 # business logic: auth, credits, ingestion,
+│                              # chunking, extraction, embedding, LLM, retrieval, RAG
+└── tasks/                    # Celery task definitions
+
+alembic/versions/              # database migrations (chronological, one per feature)
+
+frontend/
+├── src/api/                   # typed fetch client + per-resource API wrappers
+├── src/components/            # design system (ui/) + feature components
+├── src/routes/                # one folder per screen/module
+└── src/store/                 # Zustand auth store
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Python 3.12+ and [`uv`](https://docs.astral.sh/uv/)
+- Node.js 20+
+- Docker (for Redis — or run Redis natively if you prefer)
+- A PostgreSQL database with the `vector` extension available (a managed provider like [Neon](https://neon.tech) works out of the box; the first migration runs `CREATE EXTENSION vector`)
+- API keys for at least one LLM provider (Groq and/or Azure OpenAI) — Azure OpenAI is also required for embeddings
+
+### 1. Backend
+
+```bash
+# Install dependencies
+uv sync
+
+# Configure environment
+cp .env.example .env
+# edit .env with your database URL, Redis host, and provider API keys
+
+# Start Redis on localhost:6379 (broker + rate limiting + circuit breaker state)
+# -- any local Redis works; compose does not publish its Redis port to the host
+docker run -d --name ai_engine_redis_dev -p 127.0.0.1:6379:6379 redis:7-alpine
+
+# Run migrations (also seeds the default "trial" credit plan)
+uv run alembic upgrade head
+
+# Start the API
+uv run uvicorn app.main:app --reload --port 8000
+
+# In a separate terminal, start the background worker
+uv run celery -A app.core.celery_app worker --loglevel=info --pool=solo
+```
+
+> `--pool=solo` is required on Windows (Celery's default `prefork` pool doesn't work reliably there). On Linux/macOS, or inside the Docker image, drop the flag to get real worker concurrency.
+
+The API is now at `http://localhost:8000` — interactive docs at `/docs` (development only; disabled when `ENVIRONMENT` is not `development`), health check at `/health`.
+
+### 2. Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The app is now at `http://localhost:5173`. Its dev server proxies `/api/*` to the backend on `:8000`, so no CORS configuration is needed locally — the frontend talks to a same-origin path either way.
+
+### 3. Docker Compose (full stack, one command)
+
+```bash
+cp .env.example .env   # fill in real values first
+docker compose up --build
+```
+
+Starts Redis, the FastAPI app, the Celery worker, and the React frontend (built and served by nginx). Open **http://localhost:5173** -- nginx serves the SPA and proxies `/api/*` to the API, so the browser sees a single origin and no CORS setup is needed. Postgres is expected to be external (e.g. Neon): point `POSTGRES_SERVER` and friends at it in `.env`, and run `docker compose run --rm web uv run alembic upgrade head` once to apply migrations.
+
+All published ports are bound to `127.0.0.1`. The compose file is a development setup (the API runs with `--reload` and a bind mount); see Deployment for production notes.
+
+## API Overview
+
+All routes are prefixed with `/api/v1`. Full interactive documentation (request/response schemas, try-it-out) is served at `/docs` in development.
+
+| Router | Routes | Purpose |
+|---|---|---|
+| `/auth` | signup, login, refresh, logout, me, invites/accept | Account lifecycle, token issuance/rotation |
+| `/tenants` | me, me/credits, invites (list/create) | Tenant profile, billing status, team invites |
+| `/documents` | upload, list, status, detail | Document ingestion and retrieval |
+| `/search` | POST / | Raw hybrid search over tenant chunks |
+| `/rag` | POST /chat | Grounded one-shot Q&A, JSON or SSE stream |
+| `/chat` | sessions (create/list/get/delete), sessions/{id}/messages | Persistent multi-turn grounded conversations |
+| `/analytics` | logs, summary | Usage/cost observability |
+
+## Environment Variables
+
+See [`.env.example`](.env.example) for the full list with descriptions. The essentials to get running:
+
+| Variable | Required | Notes |
+|---|---|---|
+| `SECRET_KEY` | Yes | JWT signing key, 32+ random bytes. The app refuses to start outside `development` with the built-in default or a short key |
+| `POSTGRES_*` | Yes | Connection details for a Postgres instance with pgvector |
+| `REDIS_HOST` / `REDIS_PORT` | Yes | Celery broker + rate limiting + circuit breaker |
+| `GROQ_API_KEY` | One of these two | Chat LLM provider |
+| `AZURE_OPENAI_ENDPOINT` + `OPENAI_API_KEY` | required for embeddings | Also usable as a second chat provider for automatic failover |
+| `BACKEND_CORS_ORIGINS` | Prod only | Only matters when the frontend isn't served same-origin with the API |
+
+Everything else (token lifetimes, rate limit thresholds, credit pricing, upload size caps) has sane defaults in `app/core/config.py` — override only what you need to change.
+
+## Engineering Highlights
+
+A few decisions worth calling out, since they're the actual substance of this project rather than CRUD boilerplate:
+
+- **Deduplication is content-addressed, not filename-addressed.** A SHA-256 hash of the file bytes is unique per `(tenant_id, content_hash)`. Re-uploading the same file under a different name is still caught; two different files with the same name are not conflated. The insert path is race-safe: a `SELECT`-then-`INSERT` with an `IntegrityError` fallback handles two concurrent uploads of the same content without double-processing.
+- **LLM failover never splices a stream.** For streaming responses, failover is only allowed to happen *before* the first token — once a provider starts streaming, that response completes with that provider or fails outright, rather than risking a reply that's half one model's output and half another's.
+- **The circuit breaker is centralized in Redis**, not in-process memory, so it's shared correctly across the API process and the Celery worker — a provider outage detected by one is immediately respected by the other.
+- **Middleware ordering is deliberate.** CORS is registered *after* the rate-limit middleware so it ends up outermost (Starlette wraps in reverse of registration order) — a CORS preflight has to be answered before it can be rate-limited, otherwise a throttled client sees an opaque CORS failure instead of a real `429`.
+- **The auth dependency chain is a single query.** Validating "is this user active" and "is this tenant active" used to be two separate round trips on every authenticated request; they're now one joined query, cached per-request by FastAPI's dependency injection regardless of how many downstream dependencies need the result.
+- **Credits are charged post-hoc, not pre-authorized.** Generation cost isn't known until the response is done, so the actual token-based cost is debited atomically (`UPDATE ... RETURNING`, no read-modify-write race) after the work completes — the same postpaid-metering pattern real LLM APIs use. An admission check (`require_credits`) still blocks requests up front once a tenant is out of balance.
+
+## Testing
+
+The core flows (auth, document dedup, LLM failover + circuit breaker behavior, hybrid search, streaming RAG, full frontend-to-backend integration) were verified with scripted end-to-end tests against a live stack during development. A committed `pytest` suite is not yet part of this repo; `pytest` and `pytest-asyncio` are included as dev dependencies for adding one.
+
+## Deployment
+
+Backend and frontend are designed to be deployed on the same server behind a single reverse proxy:
+- The backend serves the API (containerized via the included `Dockerfile`)
+- The frontend is built with `npm run build` (outputs static assets to `frontend/dist`) and served by the same reverse proxy, which also forwards `/api/*` to the backend — removing the need for `BACKEND_CORS_ORIGINS` in production entirely, since both are then same-origin
+- Redis and the Celery worker run as their own services (see `docker-compose.yml`)
+- Postgres is expected to be a managed instance (the project was developed against [Neon](https://neon.tech))
+
+## License
+
+Personal portfolio project. All rights reserved.

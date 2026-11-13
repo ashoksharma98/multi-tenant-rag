@@ -1,0 +1,100 @@
+import uuid
+from typing import Annotated, AsyncGenerator, Dict, List, Tuple
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.dependencies import get_embedding_service, get_llm_service, get_tenant_db
+from app.models.document import DocumentChunk
+from app.services.embedding import BaseEmbeddingService
+from app.services.llm import BaseLLMService
+from app.services.retrieval import HybridSearchService
+
+
+SYSTEM_PROMPT_TEMPLATE = """You are an enterprise AI assistant answering questions based strictly on the provided context.
+
+### Instructions:
+1. Base your answer ONLY on the context blocks provided below.
+2. If the context does not contain enough information to answer the question, state: "I cannot answer this based on the provided documents." Do not invent facts.
+3. Reference sources using [Chunk X] notation when making specific claims.
+4. Keep answers concise, direct, and professionally structured.
+
+### Provided Context:
+{context_text}
+"""
+
+
+class RAGService:
+    """Orchestrates hybrid retrieval, prompt formatting, and LLM answer generation."""
+
+    def __init__(
+        self,
+        db: AsyncSession,
+        embedding_service: BaseEmbeddingService,
+        llm_service: BaseLLMService,
+    ):
+        self.retrieval_service = HybridSearchService(
+            db=db, embedding_service=embedding_service
+        )
+        self.llm_service = llm_service
+
+    def build_prompt_messages(
+        self,
+        query: str,
+        retrieved_chunks: List[Tuple[DocumentChunk, float]],
+        chat_history: List[Dict[str, str]] = None,
+    ) -> List[Dict[str, str]]:
+        """Formats retrieved chunks into a system context block."""
+
+        context_blocks = []
+
+        for idx, (chunk, score) in enumerate(retrieved_chunks, start=1):
+            block = (
+                f"[Chunk {idx} | Document ID: {chunk.document_id} | Index: {chunk.chunk_index}]\n"
+                f"{chunk.content.strip()}"
+            )
+            context_blocks.append(block)
+
+        context_text = "\n\n---\n\n".join(context_blocks) if context_blocks else "No relevant context found."
+        system_content = SYSTEM_PROMPT_TEMPLATE.format(context_text=context_text)
+
+        messages = [{"role": "system", "content": system_content}]
+
+        if chat_history:
+            messages.extend(chat_history)
+
+        messages.append({"role": "user", "content": query})
+
+        return messages
+
+    async def answer_query(
+        self,
+        query: str,
+        tenant_id: uuid.UUID,
+        top_k: int = 5,
+        stream: bool = False,
+        chat_history: List[Dict[str, str]] = None,
+    ):
+        """
+        Executes hybrid retrieval, builds prompt messages with chat history,
+        and returns either a streamed generator or a complete response.
+        """
+        chunks = await self.retrieval_service.search(
+            query=query, tenant_id=tenant_id, top_k=top_k
+        )
+
+        messages = self.build_prompt_messages(query, chunks, chat_history)
+
+        if stream:
+            return self.llm_service.stream_response(messages), chunks, messages
+        else:
+            answer = await self.llm_service.generate_response(messages)
+            return answer, chunks, messages
+
+
+def get_rag_service(
+    db: Annotated[AsyncSession, Depends(get_tenant_db)],
+    embedder: Annotated[BaseEmbeddingService, Depends(get_embedding_service)],
+    llm: Annotated[BaseLLMService, Depends(get_llm_service)],
+) -> RAGService:
+    return RAGService(db=db, embedding_service=embedder, llm_service=llm)

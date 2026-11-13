@@ -1,0 +1,122 @@
+import { useAuthStore } from "@/store/authStore";
+import type { ApiErrorBody, TokenResponse } from "./types";
+
+const API_PREFIX = "/api/v1";
+
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(status: number, detail: unknown, message: string) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+/** FastAPI's own validation errors come back as detail: [{msg, loc, type}]. */
+export function extractMessage(status: number, body: ApiErrorBody | null): string {
+  const detail = body?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail.map((d) => (typeof d === "object" && d && "msg" in d ? (d as { msg: string }).msg : String(d))).join(" ");
+  }
+  if (status === 0) return "Could not reach the server. Check your connection and try again.";
+  return `Request failed (${status}).`;
+}
+
+// Refresh tokens rotate on use (single-use) -- if two requests both 401 at
+// once and each independently called /auth/refresh, the second call would
+// find the token already rotated out from under it and fail. Sharing one
+// in-flight promise means every concurrent 401 waits on the SAME refresh.
+let refreshPromise: Promise<string | null> | null = null;
+
+async function performRefresh(): Promise<string | null> {
+  const refreshToken = useAuthStore.getState().refreshToken;
+  if (!refreshToken) return null;
+
+  try {
+    const res = await fetch(`${API_PREFIX}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (!res.ok) {
+      useAuthStore.getState().clearSession();
+      return null;
+    }
+    const data = (await res.json()) as TokenResponse;
+    useAuthStore.getState().setSession(data);
+    return data.access_token;
+  } catch {
+    useAuthStore.getState().clearSession();
+    return null;
+  }
+}
+
+export function refreshAccessToken(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = performRefresh().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
+interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+  form?: FormData;
+  signal?: AbortSignal;
+  /** Internal: set on the retried attempt so we never loop on a stale token. */
+  _retried?: boolean;
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = "GET", body, form, signal, _retried } = options;
+  const token = useAuthStore.getState().accessToken;
+
+  const headers: Record<string, string> = {};
+  if (!form) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_PREFIX}${path}`, {
+      method,
+      headers,
+      body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
+      signal,
+    });
+  } catch {
+    throw new ApiError(0, null, extractMessage(0, null));
+  }
+
+  if (res.status === 401 && token && !_retried) {
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      return request<T>(path, { ...options, _retried: true });
+    }
+    throw new ApiError(401, null, "Your session expired. Please log in again.");
+  }
+
+  if (res.status === 204) return undefined as T;
+
+  const contentType = res.headers.get("content-type") ?? "";
+  const data = contentType.includes("application/json") ? await res.json().catch(() => null) : null;
+
+  if (!res.ok) {
+    throw new ApiError(res.status, data, extractMessage(res.status, data));
+  }
+
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string, opts?: RequestOptions) => request<T>(path, { ...opts, method: "GET" }),
+  post: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>(path, { ...opts, method: "POST", body }),
+  delete: <T>(path: string, opts?: RequestOptions) => request<T>(path, { ...opts, method: "DELETE" }),
+  postForm: <T>(path: string, form: FormData, opts?: RequestOptions) => request<T>(path, { ...opts, method: "POST", form }),
+};
+
+export { API_PREFIX };

@@ -1,0 +1,18 @@
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.pyd
+.venv
+.git
+.env
+.env.*
+!.env.example
+.pytest_cache
+.ruff_cache
+.DS_Store
+.idea
+.vscode
+
+# The backend image only needs the backend -- the frontend has its own
+# Dockerfile/build context (./frontend) and may hold local secrets.
+frontend

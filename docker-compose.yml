@@ -1,0 +1,86 @@
+services:
+  # 1. Redis Broker & Result Backend
+  redis:
+    image: redis:7-alpine
+    container_name: ai_engine_redis
+    # Deliberately NOT published to the host: the other containers reach it
+    # over the compose network. For native (non-Docker) dev, run your own
+    # Redis or add `ports: ["127.0.0.1:6379:6379"]` in a local override file.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # 2. FastAPI Web Application
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai_engine_fastapi
+    command: uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - .:/app
+      - /app/.venv
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - .env
+    environment:
+      # Only the Redis target is overridden here -- inside the Compose
+      # network it must be the service name, not localhost (which is what
+      # .env has for native/non-Docker runs). Postgres credentials come
+      # entirely from .env (gitignored, never hardcoded here) so this file
+      # stays safe to commit regardless of which database it points at.
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      # The API sits behind the nginx frontend container, which sets
+      # X-Forwarded-For itself. Without this every user would share nginx's
+      # IP and one per-IP rate-limit bucket. Safe because port 8000 is only
+      # published on 127.0.0.1, so clients cannot reach the API directly.
+      - TRUST_PROXY_HEADERS=true
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+
+  # 2b. React frontend (nginx). Serves the built SPA and proxies /api/* to the
+  # API, so the browser sees ONE origin -- no CORS configuration needed.
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ai_engine_frontend
+    ports:
+      - "127.0.0.1:5173:8080"
+    depends_on:
+      web:
+        condition: service_healthy
+
+  # 3. Celery Background Worker
+  # Runs in a Linux container, so it uses Celery's default `prefork` pool
+  # (real concurrency, real soft/hard task timeouts) -- those don't work
+  # reliably on Windows. For local non-Docker dev on Windows, run instead with:
+  #   uv run celery -A app.core.celery_app worker --loglevel=info --pool=solo
+  celery_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai_engine_celery_worker
+    command: uv run celery -A app.core.celery_app worker --loglevel=info
+    volumes:
+      - .:/app
+      - /app/.venv
+    env_file:
+      - .env
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
