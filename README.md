@@ -14,6 +14,7 @@ Built as an end-to-end systems project: async API design, background job process
 - [API Overview](#api-overview)
 - [Environment Variables](#environment-variables)
 - [Engineering Highlights](#engineering-highlights)
+- [Design Notes & Known Limitations](#design-notes--known-limitations)
 - [Testing](#testing)
 - [Deployment](#deployment)
 - [License](#license)
@@ -24,7 +25,7 @@ Built as an end-to-end systems project: async API design, background job process
 - Email/password signup (creates a new tenant + its first admin) and login
 - JWT access tokens + rotating, single-use refresh tokens (old token revoked the moment a new one is issued)
 - Role-based access control (`admin` / `member`) enforced server-side on every protected route
-- Admin-only teammate invites (token-based accept flow)
+- Admin-only teammate invites (token-based accept flow): an admin invites an email as a `member`, and the invite link is shown once for them to share (email delivery is not wired up). An email can belong to only one workspace, so inviting an address that is already registered is rejected up front, and an open invite whose email later signs up elsewhere is shown as "Unavailable - already registered"
 - Every row in the schema is tenant-scoped; every query is filtered by the tenant resolved from the caller's JWT, never from a client-supplied header
 
 **Document Ingestion & RAG**
@@ -216,7 +217,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. The esse
 
 | Variable | Required | Notes |
 |---|---|---|
-| `SECRET_KEY` | Yes | JWT signing key, 32+ random bytes. The app refuses to start outside `development` with the built-in default or a short key |
+| `SECRET_KEY` | Yes | JWT signing key, 32+ random bytes, no default. The app refuses to start if it is missing, short, or a placeholder (generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
 | `POSTGRES_*` | Yes | Connection details for a Postgres instance with pgvector |
 | `REDIS_HOST` / `REDIS_PORT` | Yes | Celery broker + rate limiting + circuit breaker |
 | `GROQ_API_KEY` | One of these two | Chat LLM provider |
@@ -235,6 +236,15 @@ A few decisions worth calling out, since they're the actual substance of this pr
 - **Middleware ordering is deliberate.** CORS is registered *after* the rate-limit middleware so it ends up outermost (Starlette wraps in reverse of registration order) — a CORS preflight has to be answered before it can be rate-limited, otherwise a throttled client sees an opaque CORS failure instead of a real `429`.
 - **The auth dependency chain is a single query.** Validating "is this user active" and "is this tenant active" used to be two separate round trips on every authenticated request; they're now one joined query, cached per-request by FastAPI's dependency injection regardless of how many downstream dependencies need the result.
 - **Credits are charged post-hoc, not pre-authorized.** Generation cost isn't known until the response is done, so the actual token-based cost is debited atomically (`UPDATE ... RETURNING`, no read-modify-write race) after the work completes — the same postpaid-metering pattern real LLM APIs use. An admission check (`require_credits`) still blocks requests up front once a tenant is out of balance.
+
+## Design Notes & Known Limitations
+
+Deliberate simplifications, kept to make the project easy to follow:
+
+- **One workspace per user.** Emails are unique system-wide and a user belongs to exactly one tenant; there is no workspace switcher or multi-membership.
+- **Invites are bearer links.** Anyone holding the link can accept it until it expires (72 hours); there is no email delivery, and no revoke/resend yet. Invites are for the `member` role only in the UI.
+- **Tokens live in `localStorage`** (sent as `Authorization: Bearer`), which is exposed to XSS; refresh tokens rotate on every use but there is no reuse detection.
+- **Docker Compose is a development setup** (the API runs with `--reload` and a bind mount); see Deployment for production notes.
 
 ## Testing
 
