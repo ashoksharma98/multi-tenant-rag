@@ -1,4 +1,5 @@
 import json
+import uuid
 
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -29,6 +30,13 @@ async def test_keyword_search_matches_word_stems(
         service = HybridSearchService(session, embedder)
         for query, hits in (("termination", 1), ("zebra", 0)):
             assert len(await service._keyword_search(query, tenant_a.tenant_id, 5)) == hits
+
+
+def test_keyword_search_uses_the_stored_vector() -> None:
+    """to_tsvector() in the query re-parses every chunk: about 50x slower on 40,000."""
+    sql = str(HybridSearchService._keyword_statement("q", uuid.uuid4(), 5).compile())
+    assert "document_chunks.search_vector @@" in sql
+    assert "to_tsvector" not in sql
 
 
 async def test_rag_answer_sends_context_to_the_model_and_returns_sources(

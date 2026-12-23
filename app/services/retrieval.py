@@ -2,7 +2,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_embedding_service, get_tenant_db
@@ -60,27 +60,24 @@ class HybridSearchService:
     async def _keyword_search(
         self, query_text: str, tenant_id: uuid.UUID, limit: int
     ) -> list[DocumentChunk]:
-        """Sparse text search using PostgreSQL websearch_to_tsquery on content."""
+        """Sparse text search with websearch_to_tsquery on the stored search_vector."""
+        result = await self.db.execute(self._keyword_statement(query_text, tenant_id, limit))
+        return list(result.scalars().all())
 
+    @staticmethod
+    def _keyword_statement(
+        query_text: str, tenant_id: uuid.UUID, limit: int
+    ) -> Select[tuple[DocumentChunk]]:
         ts_query = func.websearch_to_tsquery("english", query_text)
-
-        stmt = (
+        # The stored, generated column. Calling to_tsvector() here would re-parse
+        # every chunk the tenant owns, on every search.
+        document = DocumentChunk.search_vector
+        return (
             select(DocumentChunk)
-            .where(
-                DocumentChunk.tenant_id == tenant_id,
-                func.to_tsvector("english", DocumentChunk.content).op("@@")(ts_query),
-            )
-            .order_by(
-                func.ts_rank_cd(
-                    func.to_tsvector("english", DocumentChunk.content),
-                    ts_query,
-                ).desc()
-            )
+            .where(DocumentChunk.tenant_id == tenant_id, document.op("@@")(ts_query))
+            .order_by(func.ts_rank_cd(document, ts_query).desc())
             .limit(limit)
         )
-
-        result = await self.db.execute(stmt)
-        return list(result.scalars().all())
 
     def _apply_rrf(
         self, vector_results: list[DocumentChunk], keyword_results: list[DocumentChunk], top_k: int
