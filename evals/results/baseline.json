@@ -3,7 +3,7 @@
   "chunks": 75,
   "embedding_model": "text-embedding-3-small",
   "chunking": {
-    "chunker": "RecursiveTokenChunker",
+    "chunker": "RecursiveCharacterChunker",
     "chunk_size": 500,
     "chunk_overlap": 100
   },

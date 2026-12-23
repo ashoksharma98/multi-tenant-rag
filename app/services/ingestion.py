@@ -19,7 +19,7 @@ from app.core import storage
 from app.core.config import settings
 from app.core.tokens import count_text_tokens
 from app.models.document import Document, DocumentChunk, DocumentStatus
-from app.services.chunking import RecursiveTokenChunker
+from app.services.chunking import RecursiveCharacterChunker
 from app.services.credits import CreditService
 from app.services.embedding import BaseEmbeddingService
 from app.services.extractor import DocumentExtractor, ExtractedPage
@@ -82,7 +82,7 @@ class DocumentIngestionService:
         # need it, so callers that only do that can omit it.
         self.db = db
         self.embedding_service = embedding_service
-        self.chunker = RecursiveTokenChunker(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+        self.chunker = RecursiveCharacterChunker(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
 
     @staticmethod
     def compute_content_hash(file_bytes: bytes) -> str:

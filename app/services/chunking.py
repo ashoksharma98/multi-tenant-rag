@@ -1,7 +1,8 @@
-class RecursiveTokenChunker:
+class RecursiveCharacterChunker:
     """
-    Recursively splits text into chunks of specified token/character sizes
-    with configurable overlap to preserve context across boundaries.
+    Splits text into chunks of at most `chunk_size` CHARACTERS (not tokens: in
+    the eval corpus, 500 characters came to at most 119 tokens), at the largest
+    natural boundary that fits, with some overlap to preserve context.
     """
 
     def __init__(
