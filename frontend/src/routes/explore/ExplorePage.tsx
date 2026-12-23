@@ -228,7 +228,7 @@ function SearchPanel() {
                           View document
                         </Link>
                       </span>
-                      <span title="Reciprocal Rank Fusion score">score {r.score.toFixed(4)}</span>
+                      <span title="Rank fusion score. If the server reranks results, their order can differ from this score.">score {r.score.toFixed(4)}</span>
                     </div>
                     <p className="text-sm whitespace-pre-wrap text-slate-700">{r.content}</p>
                   </CardBody>

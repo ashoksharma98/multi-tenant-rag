@@ -1,3 +1,4 @@
+import logging
 import math
 import uuid
 from dataclasses import dataclass
@@ -8,13 +9,17 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_embedding_service, get_tenant_db
+from app.core.config import settings
 from app.models.document import DocumentChunk
 from app.services.embedding import BaseEmbeddingService
+from app.services.reranker import CrossEncoderReranker, get_reranker
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class Retrieval:
-    chunks: list[tuple[DocumentChunk, float]]  # with rank fusion scores
+    chunks: list[tuple[DocumentChunk, float]]  # with rank fusion scores, best first
     # Fusion scores depend only on rank, so the top one is about the same for
     # good and hopeless matches. These two say how good the match really is.
     best_similarity: float  # cosine; -1 when nothing was found
@@ -34,7 +39,8 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
 class HybridSearchService:
     """
     Executes hybrid retrieval combining dense vector similarity (pgvector)
-    and sparse keyword search (TSVector) with Reciprocal Rank Fusion (RRF).
+    and sparse keyword search (TSVector) with Reciprocal Rank Fusion (RRF),
+    optionally reordered by a cross-encoder.
     """
 
     def __init__(self, db: AsyncSession, embedding_service: BaseEmbeddingService, rrf_k: int = 60):
@@ -51,19 +57,25 @@ class HybridSearchService:
         if not query.strip():
             return Retrieval([], -1.0, False)
 
+        reranker = get_reranker()
+        # A reranker can only promote what it is given, so fetch more for it.
+        fetch_k = max(top_k, settings.RERANK_CANDIDATES) if reranker else top_k
+
         query_vector = await self.embedding_service.generate_single_embedding(query)
 
         vector_candidates = await self._vector_search(
-            query_vector=query_vector, tenant_id=tenant_id, limit=top_k * 3
+            query_vector=query_vector, tenant_id=tenant_id, limit=fetch_k * 3
         )
 
         keyword_candidates = await self._keyword_search(
-            query_text=query, tenant_id=tenant_id, limit=top_k * 3
+            query_text=query, tenant_id=tenant_id, limit=fetch_k * 3
         )
 
         rrf_results = self._apply_rrf(
-            vector_results=vector_candidates, keyword_results=keyword_candidates, top_k=top_k
+            vector_results=vector_candidates, keyword_results=keyword_candidates, top_k=fetch_k
         )
+        if reranker:
+            rrf_results = (await self._rerank(reranker, query, rrf_results))[:top_k]
 
         return Retrieval(
             chunks=rrf_results,
@@ -75,6 +87,19 @@ class HybridSearchService:
             ),
             keyword_match=bool(keyword_candidates),
         )
+
+    @staticmethod
+    async def _rerank(
+        reranker: CrossEncoderReranker, query: str, fused: list[tuple[DocumentChunk, float]]
+    ) -> list[tuple[DocumentChunk, float]]:
+        try:
+            scores = await reranker.scores(query, [chunk.content for chunk, _ in fused])
+        except Exception:
+            # An optional improvement must not take search down with it.
+            logger.exception("Reranking failed; keeping the fused order")
+            return fused
+        order = sorted(range(len(fused)), key=lambda i: scores[i], reverse=True)
+        return [fused[i] for i in order]
 
     async def _vector_search(
         self, query_vector: list[float], tenant_id: uuid.UUID, limit: int

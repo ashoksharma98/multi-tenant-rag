@@ -36,7 +36,8 @@ Built as an end-to-end systems project: async API design, background job process
 - Async pipeline (Celery): extract text → chunk → embed → store, so uploads return immediately instead of blocking on LLM calls
 - **Repeatable ingestion**: a killed, retried or twice-delivered task still produces one set of chunks and one charge, tested by killing a worker process just before it commits
 - **Content-based deduplication** — SHA-256 hash of the file bytes, unique per tenant; re-uploading identical content reuses the existing document and does zero extra embedding work, with a race-safe insert path for concurrent duplicate uploads
-- **Hybrid search**: dense vector similarity (pgvector cosine distance) fused with sparse full-text search (Postgres `tsvector`/`websearch_to_tsquery`) via Reciprocal Rank Fusion (rank fusion with equal weights, not a reranking model)
+- **Hybrid search**: dense vector similarity (pgvector cosine distance) fused with sparse full-text search (Postgres `tsvector`/`websearch_to_tsquery`) via Reciprocal Rank Fusion (rank fusion with equal weights)
+- **Optional cross-encoder reranking** of the top 20 results, off by default: better ranking for about 0.7 s more per search on a laptop CPU ([measured](#reranking))
 - Grounded chat: multi-turn sessions with persisted history, or one-shot RAG queries, with citations that carry the PDF page (or Markdown heading) and a supporting quote. Citations of chunks that were not retrieved are removed, or flagged in streamed answers
 - Questions with no good match in the documents are refused without calling the LLM, so they cost only the embedding (see [how the cutoff was chosen](#when-to-refuse))
 - Token-by-token SSE streaming for RAG responses
@@ -237,6 +238,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. The esse
 |---|---|---|
 | `SECRET_KEY` | Yes | JWT signing key, 32+ random bytes, no default. The app refuses to start if it is missing, short, or a placeholder (generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
 | `POSTGRES_*` | Yes | Connection details for a Postgres instance with pgvector |
+| `RERANK_ENABLED` | No | Reorder results with a cross-encoder; needs an extra install step, see [Reranking](#reranking) |
 | `STORAGE_DIR` | No | Where uploaded files are kept (default `storage/`); the API and the worker must share it |
 | `REDIS_HOST` / `REDIS_PORT` | Yes | Celery broker + rate limiting + circuit breaker |
 | `GROQ_API_KEY` | One of these two | Chat LLM provider |
@@ -312,6 +314,26 @@ What these numbers do and don't show:
 - **The set is small and clean.** Use it to compare changes to this system, not to predict quality on messy real-world documents. At this size, Postgres may scan every row rather than use the vector index.
 
 CI fails if Recall@5 or MRR drops more than 0.015 below `evals/results/baseline.json` in any mode, or if the committed embeddings no longer match the corpus, questions or chunker.
+
+### Reranking
+
+A cross-encoder reads the question and a chunk together, which is more accurate than comparing two separate embeddings, but it has to run for every candidate. With `RERANK_ENABLED=true`, `ms-marco-MiniLM-L-6-v2` (Apache-2.0, 8-bit ONNX, 23 MB) reorders the top 20 fused results on the CPU ([full result](evals/results/rerank.txt)):
+
+| | Recall@1 | Recall@3 | Recall@5 | Recall@10 | MRR | Search time, median / p95 |
+|---|---|---|---|---|---|---|
+| fused | 0.720 | 0.940 | 0.980 | 1.000 | 0.856 | 121 / 228 ms |
+| reranked | 0.780 | 0.980 | 1.000 | 1.000 | 0.902 | 809 / 1146 ms |
+
+```bash
+uv sync --extra rerank
+uv run python -m app.services.reranker   # downloads the model, pinned by checksum
+uv run python -m evals.rerank            # repeats the measurement above
+```
+
+- **It is off by default because of the latency**, which is from a laptop with 4 threads and frozen embeddings, so it leaves out the embedding call. Reranking runs one search at a time per API process, so concurrent searches queue.
+- **The gain is small in absolute terms:** of 50 questions, the first correct chunk moved up for 8 and down for 2. Both that got worse are lookups by code or specification ("TW-200 IP65" and error E-507).
+- **The model was chosen on these same questions**, from four candidates. `jina-reranker-v1-tiny-en` lowered MRR to 0.830. `mxbai-rerank-xsmall-v1` and `bge-reranker-base` were too slow on this laptop to finish the test, so their quality is unknown.
+- **The model is English-only, and the Docker image doesn't include it.** If the model fails during a search, the fused order is used.
 
 ### When to refuse
 

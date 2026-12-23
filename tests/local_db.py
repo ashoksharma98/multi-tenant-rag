@@ -19,6 +19,7 @@ def use_local_database(name: str) -> None:
     """
     os.environ.update(
         ENVIRONMENT="test",
+        RERANK_ENABLED="false",  # tests and the eval baseline don't depend on a local .env
         SECRET_KEY="test-only-signing-key-0123456789-abcdefghij",
         POSTGRES_SERVER="127.0.0.1",
         POSTGRES_PORT=os.environ.get("TEST_POSTGRES_PORT", "55432"),

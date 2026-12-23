@@ -72,6 +72,13 @@ class Settings(BaseSettings):
     # embedding model needs its own value. -1 turns refusal off.
     RAG_MIN_SIMILARITY: float = 0.35
 
+    # Reorder the top fused results with a cross-encoder (app/services/reranker.py).
+    # Better ranking for more latency: see "Reranking" in the README.
+    RERANK_ENABLED: bool = False
+    RERANK_CANDIDATES: int = 20
+    RERANK_MODEL_DIR: str = "models/reranker"
+    RERANK_THREADS: int = 4
+
     # Database connection parameters
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_PORT: int = 5432

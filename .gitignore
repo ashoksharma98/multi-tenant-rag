@@ -27,6 +27,9 @@ frontend/*.tsbuildinfo
 # Uploaded files (STORAGE_DIR)
 /storage/
 
+# Downloaded reranking model
+/models/
+
 # Tooling caches
 .mypy_cache/
 .pytest_cache/

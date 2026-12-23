@@ -32,6 +32,12 @@ dependencies = [
     "uvicorn[standard]>=0.52.4",
 ]
 
+[project.optional-dependencies]
+rerank = [
+    "onnxruntime>=1.32.0",
+    "tokenizers>=1.0.0",
+]
+
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
@@ -73,7 +79,7 @@ python_version = "3.12"
 files = ["app", "tests", "evals"]
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "asyncpg.*"] # no type stubs published
+module = ["celery.*", "asyncpg.*", "onnxruntime.*", "tokenizers.*"] # untyped or optional
 ignore_missing_imports = true
 
 [tool.coverage.run]

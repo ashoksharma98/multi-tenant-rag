@@ -17,6 +17,7 @@ from app.core.rate_limit import enforce_rate_limit, get_client_ip
 from app.core.redis_client import dispose_redis, get_redis
 from app.db.session import dispose_engine, get_sessionmaker
 from app.db.tenant_context import role_bypasses_rls
+from app.services.reranker import get_reranker
 
 # Paths exempt from the global baseline limiter: health checks and API docs
 # tooling shouldn't compete with real traffic for the same per-IP budget.
@@ -45,6 +46,7 @@ async def _check_database_role() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await _check_database_role()
+    get_reranker()  # if enabled, load it now: a missing model should stop the start
     yield
     await dispose_engine()
     await dispose_redis()
