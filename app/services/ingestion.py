@@ -318,6 +318,28 @@ class DocumentIngestionService:
             )
         return doc
 
+    async def delete_document(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        """
+        Removes the document, its chunks with their vectors, and the stored file.
+        A task still working on it finds the row gone and saves nothing.
+        """
+        result = await self.db.execute(
+            delete(Document)  # the foreign key cascades to the chunks
+            .where(Document.id == document_id, Document.tenant_id == tenant_id)
+            .returning(Document.id)
+        )
+        if result.scalar_one_or_none() is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, "Document not found or does not belong to this tenant."
+            )
+        await self.db.commit()
+        # After the commit, so a document never exists without its file.
+        key = storage.storage_key(tenant_id, document_id)
+        try:
+            await asyncio.to_thread(storage.delete, key)
+        except OSError:
+            logger.exception("Document %s was deleted, but its file %s was not", document_id, key)
+
     async def process_document(
         self, document_id: uuid.UUID, tenant_id: uuid.UUID, user_id: uuid.UUID
     ) -> None:

@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile, status
 
-from app.api.dependencies import get_current_tenant_id, get_current_user
+from app.api.dependencies import get_current_tenant_id, get_current_user, require_admin
 from app.core.rate_limit import ai_usage_rate_limit_dependencies
 from app.models.user import User
 from app.schemas.document import (
@@ -72,3 +72,14 @@ async def get_document(
     result = DocumentDetailResponse.model_validate(doc)
     result.chunks.sort(key=lambda c: c.chunk_index)
     return result
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_document(
+    document_id: uuid.UUID,
+    admin: Annotated[User, Depends(require_admin)],
+    service: Annotated[DocumentIngestionService, Depends(get_document_service)],
+) -> Response:
+    """Admins only: documents are shared by the whole workspace. Credits are not refunded."""
+    await service.delete_document(admin.tenant_id, document_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

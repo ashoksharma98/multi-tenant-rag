@@ -5,6 +5,8 @@ export const documentsApi = {
   list: () => api.get<DocumentResponse[]>("/documents"),
   status: (id: string) => api.get<DocumentResponse>(`/documents/${id}/status`),
   detail: (id: string) => api.get<DocumentDetailResponse>(`/documents/${id}`),
+  /** Admins only. */
+  remove: (id: string) => api.delete<void>(`/documents/${id}`),
   upload: (file: File) => {
     const form = new FormData();
     form.append("file", file);

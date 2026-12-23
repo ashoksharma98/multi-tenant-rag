@@ -1,16 +1,33 @@
-import { Link, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Trash2 } from "lucide-react";
 import { documentsApi } from "@/api/documents";
 import { ApiError } from "@/api/client";
 import { isInFlight, StatusBadge } from "@/components/documents/StatusBadge";
 import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
 import { FullPageSpinner } from "@/components/ui/Spinner";
+import { useToast } from "@/components/ui/Toast";
 import { formatBytes, formatDateTime, formatLocation } from "@/lib/format";
+import { useAuthStore } from "@/store/authStore";
 
 export function DocumentDetailPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const isAdmin = useAuthStore((s) => s.user?.role === "admin");
+
+  const remove = useMutation({
+    mutationFn: () => documentsApi.remove(id),
+    onSuccess: () => {
+      navigate("/documents", { replace: true });
+      queryClient.removeQueries({ queryKey: ["documents", id] });
+      void queryClient.invalidateQueries({ queryKey: ["documents"], exact: true });
+    },
+    onError: (err) => toast.error(err.message),
+  });
 
   const { data: doc, isLoading, error } = useQuery({
     queryKey: ["documents", id],
@@ -42,6 +59,18 @@ export function DocumentDetailPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="min-w-0 truncate text-xl font-semibold text-slate-900">{doc.title}</h1>
         <StatusBadge status={doc.status} />
+        {isAdmin && (
+          <Button
+            variant="secondary"
+            className="ml-auto"
+            loading={remove.isPending}
+            onClick={() => {
+              if (window.confirm(`Delete "${doc.title}" for everyone in the workspace? This cannot be undone.`)) remove.mutate();
+            }}
+          >
+            <Trash2 className="size-4" aria-hidden /> Delete
+          </Button>
+        )}
       </div>
       <p className="text-sm text-slate-500">
         {formatBytes(doc.file_size_bytes)} · uploaded {formatDateTime(doc.created_at)} · {doc.chunks.length} chunk
