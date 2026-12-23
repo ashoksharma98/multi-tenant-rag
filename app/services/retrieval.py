@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_embedding_service, get_tenant_db
 from app.core.config import settings
+from app.core.tracing import tracer
 from app.models.document import DocumentChunk
 from app.services.embedding import BaseEmbeddingService
 from app.services.reranker import CrossEncoderReranker, get_reranker
@@ -54,6 +55,18 @@ class HybridSearchService:
         return (await self.retrieve(query, tenant_id, top_k)).chunks
 
     async def retrieve(self, query: str, tenant_id: uuid.UUID, top_k: int = 5) -> Retrieval:
+        with tracer.start_as_current_span("retrieval", attributes={"top_k": top_k}) as span:
+            found = await self._retrieve(query, tenant_id, top_k)
+            span.set_attributes(
+                {
+                    "chunks": len(found.chunks),
+                    "best_similarity": found.best_similarity,
+                    "keyword_match": found.keyword_match,
+                }
+            )
+            return found
+
+    async def _retrieve(self, query: str, tenant_id: uuid.UUID, top_k: int) -> Retrieval:
         if not query.strip():
             return Retrieval([], -1.0, False)
 
@@ -61,21 +74,25 @@ class HybridSearchService:
         # A reranker can only promote what it is given, so fetch more for it.
         fetch_k = max(top_k, settings.RERANK_CANDIDATES) if reranker else top_k
 
-        query_vector = await self.embedding_service.generate_single_embedding(query)
+        with tracer.start_as_current_span("embed question"):
+            query_vector = await self.embedding_service.generate_single_embedding(query)
 
-        vector_candidates = await self._vector_search(
-            query_vector=query_vector, tenant_id=tenant_id, limit=fetch_k * 3
-        )
+        with tracer.start_as_current_span("vector search"):
+            vector_candidates = await self._vector_search(
+                query_vector=query_vector, tenant_id=tenant_id, limit=fetch_k * 3
+            )
 
-        keyword_candidates = await self._keyword_search(
-            query_text=query, tenant_id=tenant_id, limit=fetch_k * 3
-        )
+        with tracer.start_as_current_span("keyword search"):
+            keyword_candidates = await self._keyword_search(
+                query_text=query, tenant_id=tenant_id, limit=fetch_k * 3
+            )
 
         rrf_results = self._apply_rrf(
             vector_results=vector_candidates, keyword_results=keyword_candidates, top_k=fetch_k
         )
         if reranker:
-            rrf_results = (await self._rerank(reranker, query, rrf_results))[:top_k]
+            with tracer.start_as_current_span("rerank"):
+                rrf_results = (await self._rerank(reranker, query, rrf_results))[:top_k]
 
         return Retrieval(
             chunks=rrf_results,

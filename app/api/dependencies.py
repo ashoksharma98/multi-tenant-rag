@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.circuit_breaker import CircuitBreaker
 from app.core.config import settings
+from app.core.logging import bind
 from app.core.redis_client import get_redis
 from app.core.security import decode_access_token
 from app.db.session import get_async_db
@@ -103,6 +104,7 @@ async def _load_auth_context(
     # From the signed JWT, never from client input. Every later query on this
     # request's session is confined to this tenant by row-level security.
     await set_tenant(db, token.tenant_id)
+    bind(tenant_id=str(token.tenant_id), user_id=str(token.user_id))
 
     query = (
         select(User, Tenant)

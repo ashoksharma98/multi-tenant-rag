@@ -79,6 +79,17 @@ class Settings(BaseSettings):
     RERANK_MODEL_DIR: str = "models/reranker"
     RERANK_THREADS: int = 4
 
+    # Observability
+    LOG_LEVEL: str = "INFO"
+    LOG_FORMAT: str = "json"  # or "text", easier to read while developing
+    SQL_ECHO: bool = False  # logs every statement WITH its parameters: development only
+    # Base URL of an OTLP/HTTP collector. Unset = tracing off.
+    OTEL_EXPORTER_OTLP_ENDPOINT: str | None = None
+    OTEL_EXPORTER_OTLP_HEADERS: str = ""  # "name=value,name=value", e.g. for authentication
+    # USD per million tokens, as {"model": [input, output]}. Prices change, so
+    # there are no defaults; without one, a request's cost is recorded as unknown.
+    MODEL_PRICES_USD_PER_1M: dict[str, tuple[float, float]] = {}
+
     # Database connection parameters
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_PORT: int = 5432

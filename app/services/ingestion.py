@@ -18,6 +18,7 @@ from app.api.dependencies import get_tenant_db
 from app.core import storage
 from app.core.config import settings
 from app.core.tokens import count_text_tokens
+from app.core.tracing import tracer
 from app.models.document import Document, DocumentChunk, DocumentStatus
 from app.services.chunking import RecursiveCharacterChunker
 from app.services.credits import CreditService
@@ -372,10 +373,15 @@ class DocumentIngestionService:
         await self.db.commit()
 
         try:
-            file_bytes = await asyncio.to_thread(storage.read, key)
-            chunks, skipped = self._extract(file_bytes, content_type)
-            embeddings = await self.embedding_service.generate_embeddings([c.text for c in chunks])
-            await self._save(document_id, tenant_id, user_id, chunks, embeddings, skipped)
+            with tracer.start_as_current_span("extract and chunk"):
+                file_bytes = await asyncio.to_thread(storage.read, key)
+                chunks, skipped = self._extract(file_bytes, content_type)
+            with tracer.start_as_current_span("embed chunks", attributes={"chunks": len(chunks)}):
+                embeddings = await self.embedding_service.generate_embeddings(
+                    [c.text for c in chunks]
+                )
+            with tracer.start_as_current_span("save"):
+                await self._save(document_id, tenant_id, user_id, chunks, embeddings, skipped)
         except DocumentProcessingError as e:
             await self._record_failure(document_id, tenant_id, str(e))
             raise

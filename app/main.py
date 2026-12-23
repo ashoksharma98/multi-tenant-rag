@@ -13,15 +13,19 @@ from app.api.v1.endpoints.rag import router as rag_router
 from app.api.v1.endpoints.search import router as search_router
 from app.api.v1.endpoints.tenants import router as tenants_router
 from app.core.config import settings
+from app.core.logging import configure_logging, current_context
 from app.core.rate_limit import enforce_rate_limit, get_client_ip
+from app.core.readiness import check_readiness
 from app.core.redis_client import dispose_redis, get_redis
+from app.core.request_context import REQUEST_ID_HEADER, RequestContextMiddleware
+from app.core.tracing import configure_tracing
 from app.db.session import dispose_engine, get_sessionmaker
 from app.db.tenant_context import role_bypasses_rls
 from app.services.reranker import get_reranker
 
 # Paths exempt from the global baseline limiter: health checks and API docs
 # tooling shouldn't compete with real traffic for the same per-IP budget.
-_RATE_LIMIT_EXEMPT_PATHS = {"/health", "/docs", "/redoc", "/openapi.json"}
+_RATE_LIMIT_EXEMPT_PATHS = {"/health", "/ready", "/docs", "/redoc", "/openapi.json"}
 
 
 logger = logging.getLogger(__name__)
@@ -45,6 +49,7 @@ async def _check_database_role() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging()  # here, because uvicorn sets up its own logging first
     await _check_database_role()
     get_reranker()  # if enabled, load it now: a missing model should stop the start
     yield
@@ -76,7 +81,13 @@ async def security_headers_middleware(request: Request, call_next):
 async def unhandled_exception_handler(request: Request, exc: Exception):
     """Last-resort handler: log the traceback server-side, never leak it to the client."""
     logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-    return JSONResponse(status_code=500, content={"detail": "Internal server error."})
+    # Quoting this id is how a user can point us at the traceback above.
+    request_id = current_context().get("request_id", "")
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error.", "request_id": request_id},
+        headers={REQUEST_ID_HEADER: request_id},
+    )
 
 
 @app.middleware("http")
@@ -123,13 +134,27 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=[REQUEST_ID_HEADER],
 )
+
+# Last, so outermost: also covers rate-limited and CORS preflight requests.
+app.add_middleware(RequestContextMiddleware)
+configure_tracing("api", app)
 
 
 @app.get("/health", status_code=status.HTTP_200_OK)
 async def health_check():
     """System health check endpoint."""
     return {"status": "healthy", "environment": settings.ENVIRONMENT}
+
+
+@app.get("/ready")
+async def readiness_check() -> JSONResponse:
+    """Whether to send this instance traffic: 503 only when the database is unreachable."""
+    state, checks = await check_readiness()
+    return JSONResponse(
+        {"status": state, "checks": checks}, status_code=503 if state == "unavailable" else 200
+    )
 
 
 # Endpoints Registration

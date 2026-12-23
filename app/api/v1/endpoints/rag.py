@@ -66,6 +66,7 @@ async def rag_chat(
             embedding_tokens=count_text_tokens(payload.query),
             chunks_retrieved=len(result.chunks),
             latency_ms=(time.perf_counter() - start) * 1000,
+            llm_model=result.call.model,
         )
         cited = resolve_citations(answer, [chunk for chunk, _ in result.chunks])
         return RAGQueryResponse(
@@ -105,6 +106,7 @@ async def rag_chat(
                     embedding_tokens=embedding_tokens,
                     chunks_retrieved=chunk_count,
                     latency_ms=(time.perf_counter() - start) * 1000,
+                    llm_model=result.call.model,
                 )
         except Exception:
             logger.exception("Failed to record usage for streamed RAG response")

@@ -6,7 +6,7 @@ import re
 from collections.abc import AsyncGenerator
 
 from app.services.embedding import BaseEmbeddingService
-from app.services.llm import BaseLLMService
+from app.services.llm import BaseLLMService, LLMCall
 
 EMBEDDING_DIM = 1536
 
@@ -39,6 +39,8 @@ class FakeEmbeddingService(BaseEmbeddingService):
 
 
 class FakeLLMService(BaseLLMService):
+    model = "fake-model"
+
     def __init__(
         self,
         tokens: tuple[str, ...] = ("Grounded ", "answer ", "[Chunk 1]."),
@@ -50,17 +52,27 @@ class FakeLLMService(BaseLLMService):
         self.calls: list[list[dict[str, str]]] = []
 
     async def generate_response(
-        self, messages: list[dict[str, str]], temperature: float = 0.2
+        self,
+        messages: list[dict[str, str]],
+        temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> str:
         self.calls.append(messages)
         if self.fail_after is not None:
             raise RuntimeError("provider down")
+        if call is not None:
+            call.model = self.model
         return "".join(self.tokens)
 
     async def stream_response(
-        self, messages: list[dict[str, str]], temperature: float = 0.2
+        self,
+        messages: list[dict[str, str]],
+        temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> AsyncGenerator[str, None]:
         self.calls.append(messages)
+        if call is not None:
+            call.model = self.model
         for i, token in enumerate(self.tokens):
             if self.fail_after == i:
                 raise RuntimeError("provider down")

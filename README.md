@@ -55,6 +55,7 @@ Built as an end-to-end systems project: async API design, background job process
 **Observability**
 - Every AI-costly request (chat, RAG, search, ingestion) logs tokens, cost, latency, and chunks retrieved to a queryable usage log
 - Aggregate usage summary per tenant (total queries, tokens, credits, average latency)
+- JSON logs with request, tenant and user ids; optional OpenTelemetry traces across retrieval, LLM calls and the worker; estimated provider cost per tenant; `/health` and `/ready` (see [Observability](#observability))
 
 **Frontend**
 - React 19 + TypeScript SPA covering every backend capability above: Dashboard, Documents (upload/status/detail), persistent multi-session Chat, Explore (streaming Ask-AI + raw hybrid search), Team (invites), Usage Logs
@@ -127,7 +128,7 @@ app/
 │   ├── dependencies.py       # auth, tenant scoping, LLM/embedding provider wiring
 │   └── v1/endpoints/         # auth, tenants, documents, search, rag, chat, analytics
 ├── core/                     # config, security (JWT/bcrypt), rate limiting,
-│                              # circuit breaker, Celery app, Redis client
+│                              # circuit breaker, Celery app, Redis client, logging, tracing
 ├── db/                       # async engine/session management
 ├── models/                   # SQLAlchemy ORM models
 ├── schemas/                  # Pydantic request/response schemas
@@ -184,7 +185,7 @@ uv run celery -A app.core.celery_app worker --loglevel=info --pool=solo
 
 > `--pool=solo` is required on Windows (Celery's default `prefork` pool doesn't work reliably there). On Linux/macOS, or inside the Docker image, drop the flag to get real worker concurrency.
 
-The API is now at `http://localhost:8000` — interactive docs at `/docs` (development only; disabled when `ENVIRONMENT` is not `development`), health check at `/health`.
+The API is now at `http://localhost:8000` — interactive docs at `/docs` (development only; disabled when `ENVIRONMENT` is not `development`), health checks at `/health` and `/ready`.
 
 #### Database roles
 
@@ -243,6 +244,9 @@ See [`.env.example`](.env.example) for the full list with descriptions. The esse
 | `REDIS_HOST` / `REDIS_PORT` | Yes | Celery broker + rate limiting + circuit breaker |
 | `GROQ_API_KEY` | One of these two | Chat LLM provider |
 | `AZURE_OPENAI_ENDPOINT` + `OPENAI_API_KEY` | required for embeddings | Also usable as a second chat provider for automatic failover |
+| `LOG_FORMAT` | No | `json` (default) or `text` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | No | Turns tracing on, see [Observability](#observability) |
+| `MODEL_PRICES_USD_PER_1M` | No | Needed for cost estimates |
 | `BACKEND_CORS_ORIGINS` | Prod only | Only matters when the frontend isn't served same-origin with the API |
 
 Everything else (token lifetimes, rate limit thresholds, credit pricing, upload size caps) has sane defaults in `app/core/config.py` — override only what you need to change.
@@ -354,6 +358,15 @@ The app refuses, without calling the LLM, when the best chunk's cosine similarit
 - **The threshold was chosen and measured on the same 58 questions**, only 8 of them unanswerable, so expect somewhat different rates on other documents. It is specific to the embedding model.
 - **Keyword matches prevent refusal** because codes embed poorly: "form EX-7" scores only 0.294.
 - **In chat, it only applies until a question has been answered.** Follow-ups such as "and in Norway?" score low on their own.
+
+## Observability
+
+- **Logs** are one JSON object per line (after the startup banners of uvicorn and Celery), with one line per request. Each carries the request, tenant and user ids, and the trace id when tracing is on. The request id is returned as `X-Request-ID` (and in the body of a 500), stored with the usage row, and passed to the worker, so an upload can be followed from the API into its background job.
+- **Traces** use OpenTelemetry and are off until `OTEL_EXPORTER_OTLP_ENDPOINT` points at an OTLP/HTTP collector. Spans cover the request, question embedding, vector and keyword search, reranking, each LLM attempt including failovers, and the ingestion steps in the worker.
+- **No question, answer or document text goes into logs or traces**, only ids, counts, scores and timings. SQL parameters are hidden from error messages too. Error messages from providers are logged as they arrive. The usage log in the database does store the question.
+- **Cost per tenant:** every charge records the model that actually answered and an estimated cost. `uv run python -m app.usage_report --days 30` lists requests, tokens, credits and cost for each tenant, and flags credits that don't match the ledger. It needs the owner database role, because the app's own role can't read across tenants.
+- **Costs are estimates.** Tokens are counted locally with `tiktoken` rather than taken from the provider's bill, and prices come from `MODEL_PRICES_USD_PER_1M`, which is empty by default. Without a price the cost is stored as unknown, not as zero. Embedding calls repeated by an ingestion retry are not included.
+- **`/health`** says the process is running. **`/ready`** checks the database, Redis and the providers, and returns 503 only when the database is unreachable. Without Redis or a provider part of the app still works, so those are reported as `degraded` with a 200. The provider check only opens a TLS connection: it costs nothing, but doesn't prove that the API key works.
 
 ## Deployment
 

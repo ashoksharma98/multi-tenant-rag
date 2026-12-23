@@ -1,25 +1,38 @@
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 
 from fastapi import HTTPException, status
 from groq import AsyncGroq
 from openai import AsyncAzureOpenAI
+from opentelemetry.trace import Status, StatusCode
 
 from app.core.circuit_breaker import CircuitBreaker
 from app.core.config import settings
+from app.core.tracing import tracer
 
 logger = logging.getLogger(__name__)
 
 
+@dataclass
+class LLMCall:
+    """Filled in while answering: with failover, only then is the model known."""
+
+    model: str | None = None
+
+
 class BaseLLMService(ABC):
     """Abstract interface for LLM response generation and streaming."""
+
+    model = "unknown"
 
     @abstractmethod
     async def generate_response(
         self,
         messages: list[dict[str, str]],
         temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> str:
         """Generates a complete non-streamed response."""
         pass
@@ -31,6 +44,7 @@ class BaseLLMService(ABC):
         self,
         messages: list[dict[str, str]],
         temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> AsyncGenerator[str, None]:
         """Yields response tokens asynchronously as they are generated."""
         pass
@@ -50,6 +64,7 @@ class GroqLLMService(BaseLLMService):
         self,
         messages: list[dict[str, str]],
         temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> str:
         response = await self.client.chat.completions.create(
             model=self.model,
@@ -62,6 +77,7 @@ class GroqLLMService(BaseLLMService):
         self,
         messages: list[dict[str, str]],
         temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> AsyncGenerator[str, None]:
         stream = await self.client.chat.completions.create(
             model=self.model,
@@ -85,15 +101,16 @@ class AzureOpenAILLMService(BaseLLMService):
             api_version=settings.OPENAI_API_VERSION,
             timeout=settings.LLM_PROVIDER_TIMEOUT_SECONDS,
         )
-        self.deployment_name = settings.OPENAI_DEPLOYMENT_ID
+        self.model = settings.OPENAI_DEPLOYMENT_ID
 
     async def generate_response(
         self,
         messages: list[dict[str, str]],
         temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> str:
         response = await self.client.chat.completions.create(
-            model=self.deployment_name,
+            model=self.model,
             messages=messages,
             temperature=temperature,
         )
@@ -103,9 +120,10 @@ class AzureOpenAILLMService(BaseLLMService):
         self,
         messages: list[dict[str, str]],
         temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> AsyncGenerator[str, None]:
         stream = await self.client.chat.completions.create(
-            model=self.deployment_name,
+            model=self.model,
             messages=messages,
             temperature=temperature,
             stream=True,
@@ -152,17 +170,23 @@ class FailoverLLMService(BaseLLMService):
         self,
         messages: list[dict[str, str]],
         temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> str:
         last_exc: Exception | None = None
         for name, provider in await self._ordered_providers():
             try:
-                result = await provider.generate_response(messages, temperature)
+                with tracer.start_as_current_span(
+                    "llm", attributes={"llm.provider": name, "llm.model": provider.model}
+                ):
+                    result = await provider.generate_response(messages, temperature)
             except Exception as e:
                 logger.warning("LLM provider %r failed (%s); failing over.", name, e)
                 await self.breaker.record_failure(name)
                 last_exc = e
                 continue
             await self.breaker.record_success(name)
+            if call is not None:
+                call.model = provider.model
             return result
 
         raise HTTPException(
@@ -174,16 +198,27 @@ class FailoverLLMService(BaseLLMService):
         self,
         messages: list[dict[str, str]],
         temperature: float = 0.2,
+        call: LLMCall | None = None,
     ) -> AsyncGenerator[str, None]:
         last_exc: Exception | None = None
         for name, provider in await self._ordered_providers():
             upstream = provider.stream_response(messages, temperature)
+            # Ended by hand, not `with`: a generator may be resumed and closed in
+            # different contexts, which a "current" span doesn't survive.
+            span = tracer.start_span(
+                "llm",
+                attributes={"llm.provider": name, "llm.model": provider.model, "llm.stream": True},
+            )
             try:
                 first_chunk = await upstream.__anext__()
             except StopAsyncIteration:
+                span.end()
                 await self.breaker.record_success(name)
                 return
             except Exception as e:
+                span.record_exception(e)
+                span.set_status(Status(StatusCode.ERROR))
+                span.end()
                 logger.warning(
                     "LLM provider %r failed before first token (%s); failing over.", name, e
                 )
@@ -192,6 +227,9 @@ class FailoverLLMService(BaseLLMService):
                 continue
 
             await self.breaker.record_success(name)
+            span.add_event("first token")
+            if call is not None:
+                call.model = provider.model
             try:
                 yield first_chunk
                 async for chunk in upstream:
@@ -200,9 +238,13 @@ class FailoverLLMService(BaseLLMService):
                 # Already streaming to the caller -- can't silently switch
                 # providers mid-response. Just mark it unhealthy and surface
                 # the error as-is.
+                span.record_exception(e)
+                span.set_status(Status(StatusCode.ERROR))
                 logger.warning("LLM provider %r failed mid-stream (%s).", name, e)
                 await self.breaker.record_failure(name)
                 raise
+            finally:
+                span.end()
             return
 
         raise HTTPException(

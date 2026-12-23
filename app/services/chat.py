@@ -138,6 +138,7 @@ class ChatService:
             embedding_tokens=count_text_tokens(message),
             chunks_retrieved=len(result.chunks),
             latency_ms=latency_ms,
+            llm_model=result.call.model,
         )
 
         return cited, result

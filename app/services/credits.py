@@ -3,6 +3,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_tenant_id, get_tenant_db
 from app.core.config import settings
+from app.core.logging import current_context
 from app.models.analytics import UsageLog
 from app.models.credit import CreditTransaction, CreditTransactionReason, Plan
 from app.models.tenant import Tenant
@@ -31,6 +33,19 @@ class _DefaultPlanSnapshot:
     credit_grant_amount: int
     trial_period_days: int | None
     refill_interval_days: int | None
+
+
+def estimate_cost_usd(tokens: dict[str | None, tuple[int, int]]) -> Decimal | None:
+    """`tokens` is {model: (input, output)}. None if any model used has no price."""
+    total = 0.0
+    for model, (tokens_in, tokens_out) in tokens.items():
+        if not tokens_in and not tokens_out:
+            continue
+        price = settings.MODEL_PRICES_USD_PER_1M.get(model or "")
+        if price is None:
+            return None
+        total += (tokens_in * price[0] + tokens_out * price[1]) / 1_000_000
+    return Decimal(f"{total:.6f}")
 
 
 _default_plan_cache: tuple[_DefaultPlanSnapshot, float] | None = None
@@ -210,6 +225,7 @@ class CreditService:
         embedding_tokens: int,
         chunks_retrieved: int,
         latency_ms: float,
+        llm_model: str | None = None,
     ) -> None:
         """
         Debits the real cost of a completed request and records it. Runs
@@ -228,6 +244,7 @@ class CreditService:
             embedding_tokens=embedding_tokens,
             chunks_retrieved=chunks_retrieved,
             latency_ms=latency_ms,
+            llm_model=llm_model,
         )
         await self.db.commit()
 
@@ -243,6 +260,7 @@ class CreditService:
         embedding_tokens: int,
         chunks_retrieved: int,
         latency_ms: float,
+        llm_model: str | None = None,
         idempotency_key: str | None = None,
     ) -> None:
         """
@@ -279,6 +297,14 @@ class CreditService:
             credits_charged=amount,
             latency_ms=latency_ms,
             chunks_retrieved=chunks_retrieved,
+            llm_model=llm_model,
+            cost_usd=estimate_cost_usd(
+                {
+                    llm_model: (prompt_tokens, completion_tokens),
+                    settings.AZURE_OPENAI_EMBEDDING_DEPLOYMENT: (embedding_tokens, 0),
+                }
+            ),
+            request_id=current_context().get("request_id"),
         )
         self.db.add(usage_log)
         self.db.add(

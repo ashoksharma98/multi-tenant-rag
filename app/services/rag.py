@@ -1,7 +1,7 @@
 import secrets
 import uuid
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends
@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.core.tokens import count_message_tokens, count_text_tokens
 from app.models.document import DocumentChunk
 from app.services.embedding import BaseEmbeddingService
-from app.services.llm import BaseLLMService
+from app.services.llm import BaseLLMService, LLMCall
 from app.services.retrieval import HybridSearchService
 
 # Holds only our own instructions. Document text goes in the user message, so it
@@ -39,6 +39,8 @@ class RAGResult:
     chunks: list[tuple[DocumentChunk, float]]
     messages: list[dict[str, str]]
     refused: bool = False  # retrieval was too weak, so the LLM was not called
+    # When streaming, this is filled in only once tokens arrive.
+    call: LLMCall = field(default_factory=LLMCall)
 
     @property
     def prompt_tokens(self) -> int:
@@ -120,11 +122,12 @@ class RAGService:
         chunks = found.chunks
         messages = self.build_prompt_messages(query, chunks, chat_history)
 
+        call = LLMCall()
         if stream:
-            return RAGResult(self.llm_service.stream_response(messages), chunks, messages)
+            tokens = self.llm_service.stream_response(messages, call=call)
         else:
-            answer = await self.llm_service.generate_response(messages)
-            return RAGResult(_once(answer), chunks, messages)
+            tokens = _once(await self.llm_service.generate_response(messages, call=call))
+        return RAGResult(tokens, chunks, messages, call=call)
 
 
 def get_rag_service(
