@@ -1,6 +1,5 @@
 import uuid
 from datetime import datetime
-from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -36,7 +35,7 @@ class AcceptInviteRequest(BaseModel):
 class UserResponse(BaseModel):
     id: uuid.UUID
     email: EmailStr
-    full_name: Optional[str] = None
+    full_name: str | None = None
     role: UserRole
     tenant_id: uuid.UUID
     is_active: bool
@@ -75,7 +74,7 @@ class PendingInviteResponse(BaseModel):
     role: UserRole
     expires_at: datetime
     created_at: datetime
-    accepted_at: Optional[datetime] = None
+    accepted_at: datetime | None = None
     # True for an open invite whose email has since registered an account
     # (so it can no longer be accepted).
     already_registered: bool = False

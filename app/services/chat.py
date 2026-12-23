@@ -1,6 +1,6 @@
 import time
 import uuid
-from typing import Annotated, List, Tuple
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
@@ -31,7 +31,7 @@ class ChatService:
         await self.db.refresh(session)
         return session
 
-    async def list_sessions(self, tenant_id: uuid.UUID) -> List[ChatSession]:
+    async def list_sessions(self, tenant_id: uuid.UUID) -> list[ChatSession]:
         query = (
             select(ChatSession)
             .where(ChatSession.tenant_id == tenant_id)
@@ -79,7 +79,7 @@ class ChatService:
         top_k: int,
         embedder: BaseEmbeddingService,
         llm: BaseLLMService,
-    ) -> Tuple[str, List[Tuple[DocumentChunk, float]]]:
+    ) -> tuple[str, list[tuple[DocumentChunk, float]]]:
         """
         Verifies the session, runs grounded RAG over the full conversation
         history, persists both the user and assistant messages, charges the
@@ -94,24 +94,32 @@ class ChatService:
         )
         msg_res = await self.db.execute(msg_query)
         chat_history = [
-            {"role": msg.role.value, "content": msg.content}
-            for msg in msg_res.scalars().all()
+            {"role": msg.role.value, "content": msg.content} for msg in msg_res.scalars().all()
         ]
 
         rag_service = RAGService(db=self.db, embedding_service=embedder, llm_service=llm)
         start = time.perf_counter()
         answer, chunks, prompt_messages = await rag_service.answer_query(
-            query=message, tenant_id=tenant_id, top_k=top_k, chat_history=chat_history,
+            query=message,
+            tenant_id=tenant_id,
+            top_k=top_k,
+            chat_history=chat_history,
         )
         latency_ms = (time.perf_counter() - start) * 1000
 
         self.db.add_all(
             [
                 ChatMessage(
-                    session_id=session_id, tenant_id=tenant_id, role=MessageRole.USER, content=message
+                    session_id=session_id,
+                    tenant_id=tenant_id,
+                    role=MessageRole.USER,
+                    content=message,
                 ),
                 ChatMessage(
-                    session_id=session_id, tenant_id=tenant_id, role=MessageRole.ASSISTANT, content=answer
+                    session_id=session_id,
+                    tenant_id=tenant_id,
+                    role=MessageRole.ASSISTANT,
+                    content=answer,
                 ),
             ]
         )

@@ -1,7 +1,7 @@
 import re
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -131,7 +131,7 @@ class AuthService:
         )
         stored = result.scalar_one_or_none()
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if not stored or stored.revoked_at is not None or stored.expires_at < now:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token.")
 
@@ -152,7 +152,7 @@ class AuthService:
         )
         stored = result.scalar_one_or_none()
         if stored and stored.revoked_at is None:
-            stored.revoked_at = datetime.now(timezone.utc)
+            stored.revoked_at = datetime.now(UTC)
             await self.db.commit()
 
     async def create_invite(
@@ -175,7 +175,7 @@ class AuthService:
                 "This email is already registered with another workspace and can't be invited.",
             )
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         existing_invite = await self.db.execute(
             select(TenantInvite).where(
                 TenantInvite.tenant_id == tenant_id,
@@ -224,7 +224,7 @@ class AuthService:
         )
         invite = result.scalar_one_or_none()
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if not invite or invite.accepted_at is not None or invite.expires_at < now:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired invite token.")
 

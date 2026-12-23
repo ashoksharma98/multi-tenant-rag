@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 from app.models.chat import MessageRole
@@ -8,7 +8,7 @@ from app.schemas.search import SearchResultChunk
 
 
 class CreateSessionRequest(BaseModel):
-    title: Optional[str] = Field("New Conversation", max_length=255)
+    title: str | None = Field("New Conversation", max_length=255)
 
 
 class ChatSessionResponse(BaseModel):
@@ -33,7 +33,7 @@ class ChatMessageResponse(BaseModel):
 
 
 class ChatSessionDetailResponse(ChatSessionResponse):
-    messages: List[ChatMessageResponse] = []
+    messages: list[ChatMessageResponse] = []
 
 
 class ChatMessageRequest(BaseModel):
@@ -45,4 +45,4 @@ class ChatMessageResultResponse(BaseModel):
     session_id: uuid.UUID
     user_message: str
     assistant_response: str
-    sources: List[SearchResultChunk]
+    sources: list[SearchResultChunk]

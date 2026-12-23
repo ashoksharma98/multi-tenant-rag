@@ -1,6 +1,6 @@
 import logging
 from abc import ABC, abstractmethod
-from typing import AsyncGenerator, List, Dict, Any
+from collections.abc import AsyncGenerator
 
 from fastapi import HTTPException, status
 from groq import AsyncGroq
@@ -18,16 +18,18 @@ class BaseLLMService(ABC):
     @abstractmethod
     async def generate_response(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float = 0.2,
     ) -> str:
         """Generates a complete non-streamed response."""
         pass
 
+    # Not `async def`: implementations are async generators, so calling one
+    # returns the iterator directly rather than a coroutine.
     @abstractmethod
-    async def stream_response(
+    def stream_response(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float = 0.2,
     ) -> AsyncGenerator[str, None]:
         """Yields response tokens asynchronously as they are generated."""
@@ -46,7 +48,7 @@ class GroqLLMService(BaseLLMService):
 
     async def generate_response(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float = 0.2,
     ) -> str:
         response = await self.client.chat.completions.create(
@@ -58,7 +60,7 @@ class GroqLLMService(BaseLLMService):
 
     async def stream_response(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float = 0.2,
     ) -> AsyncGenerator[str, None]:
         stream = await self.client.chat.completions.create(
@@ -72,7 +74,7 @@ class GroqLLMService(BaseLLMService):
             if content:
                 yield content
 
-    
+
 class AzureOpenAILLMService(BaseLLMService):
     """LLM provider using Azure OpenAI (e.g. gpt-4o-mini)."""
 
@@ -87,7 +89,7 @@ class AzureOpenAILLMService(BaseLLMService):
 
     async def generate_response(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float = 0.2,
     ) -> str:
         response = await self.client.chat.completions.create(
@@ -99,7 +101,7 @@ class AzureOpenAILLMService(BaseLLMService):
 
     async def stream_response(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float = 0.2,
     ) -> AsyncGenerator[str, None]:
         stream = await self.client.chat.completions.create(
@@ -129,14 +131,15 @@ class FailoverLLMService(BaseLLMService):
     A failure after that point is recorded for the breaker and re-raised.
     """
 
-    def __init__(self, providers: List[tuple[str, BaseLLMService]], breaker: CircuitBreaker):
+    def __init__(self, providers: list[tuple[str, BaseLLMService]], breaker: CircuitBreaker):
         if not providers:
             raise ValueError("FailoverLLMService requires at least one provider.")
         self.providers = providers
         self.breaker = breaker
 
-    async def _ordered_providers(self) -> List[tuple[str, BaseLLMService]]:
-        healthy, tripped = [], []
+    async def _ordered_providers(self) -> list[tuple[str, BaseLLMService]]:
+        healthy: list[tuple[str, BaseLLMService]] = []
+        tripped: list[tuple[str, BaseLLMService]] = []
         for name, provider in self.providers:
             (tripped if await self.breaker.is_open(name) else healthy).append((name, provider))
         # Providers whose circuit is open go last, not excluded entirely --
@@ -147,7 +150,7 @@ class FailoverLLMService(BaseLLMService):
 
     async def generate_response(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float = 0.2,
     ) -> str:
         last_exc: Exception | None = None
@@ -169,7 +172,7 @@ class FailoverLLMService(BaseLLMService):
 
     async def stream_response(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         temperature: float = 0.2,
     ) -> AsyncGenerator[str, None]:
         last_exc: Exception | None = None
@@ -181,7 +184,9 @@ class FailoverLLMService(BaseLLMService):
                 await self.breaker.record_success(name)
                 return
             except Exception as e:
-                logger.warning("LLM provider %r failed before first token (%s); failing over.", name, e)
+                logger.warning(
+                    "LLM provider %r failed before first token (%s); failing over.", name, e
+                )
                 await self.breaker.record_failure(name)
                 last_exc = e
                 continue

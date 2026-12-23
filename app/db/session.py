@@ -19,6 +19,8 @@ _engine: AsyncEngine | None = None
 def _ssl_connect_args() -> dict:
     # Managed Postgres (Neon, RDS, ...) must be reached over TLS with a verified cert.
     return {"ssl": True} if settings.DB_REQUIRES_SSL else {}
+
+
 _sessionmaker: async_sessionmaker[AsyncSession] | None = None
 
 

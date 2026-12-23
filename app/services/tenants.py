@@ -15,7 +15,7 @@ class TenantService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def get_tenant(self, tenant_id: uuid.UUID) -> Tenant:
+    async def get_tenant(self, tenant_id: uuid.UUID) -> Tenant | None:
         return await self.db.get(Tenant, tenant_id)
 
 

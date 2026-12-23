@@ -1,11 +1,9 @@
+import enum
 import uuid
-from typing import Any, Optional
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
-    Column,
     Computed,
-    Enum,
     ForeignKey,
     Index,
     Integer,
@@ -17,7 +15,6 @@ from sqlalchemy.dialects.postgresql import TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
-import enum
 
 
 class DocumentStatus(str, enum.Enum):
@@ -30,9 +27,7 @@ class DocumentStatus(str, enum.Enum):
 class Document(Base, TimestampMixin):
     __tablename__ = "documents"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     file_path: Mapped[str] = mapped_column(String(512), nullable=False)
     file_type: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -40,14 +35,14 @@ class Document(Base, TimestampMixin):
     status: Mapped[DocumentStatus] = mapped_column(
         String(20), default=DocumentStatus.PENDING, nullable=False
     )
-    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # SHA-256 (hex) of the raw uploaded bytes, used for tenant-scoped content
     # deduplication. Nullable because documents ingested before this column
     # existed have no retroactive hash (their original bytes are gone -- they
     # were only ever held in memory/the broker, never persisted). NULLs are
     # exempt from the unique constraint below, which is exactly what we want.
-    content_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -72,9 +67,7 @@ class Document(Base, TimestampMixin):
 class DocumentChunk(Base, TimestampMixin):
     __tablename__ = "document_chunks"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -103,9 +96,7 @@ class DocumentChunk(Base, TimestampMixin):
         index=True,
     )
 
-    document: Mapped["Document"] = relationship(
-        "Document", back_populates="chunks"
-    )
+    document: Mapped["Document"] = relationship("Document", back_populates="chunks")
 
 
 # HNSW for approximate nearest-neighbor search on the dense vector column;

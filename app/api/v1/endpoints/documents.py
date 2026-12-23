@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated, List
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile, status
 
@@ -43,11 +43,11 @@ async def upload_document(
     return result
 
 
-@router.get("", response_model=List[DocumentResponse])
+@router.get("", response_model=list[DocumentResponse])
 async def list_documents(
     tenant_id: Annotated[uuid.UUID, Depends(get_current_tenant_id)],
     service: Annotated[DocumentIngestionService, Depends(get_document_service)],
-) -> List[DocumentResponse]:
+) -> list[DocumentResponse]:
     docs = await service.list_for_tenant(tenant_id)
     return [DocumentResponse.model_validate(d) for d in docs]
 

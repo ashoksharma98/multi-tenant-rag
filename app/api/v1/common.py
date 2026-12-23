@@ -1,14 +1,16 @@
 """Small helpers shared by the v1 endpoint modules."""
+
 import json
-from typing import Any, Iterable, List, Tuple
+from collections.abc import Iterable
+from typing import Any
 
 from app.models.document import DocumentChunk
 from app.schemas.search import SearchResultChunk
 
 
 def chunks_to_results(
-    chunks: Iterable[Tuple[DocumentChunk, float]],
-) -> List[SearchResultChunk]:
+    chunks: Iterable[tuple[DocumentChunk, float]],
+) -> list[SearchResultChunk]:
     return [
         SearchResultChunk(
             chunk_id=chunk.id,

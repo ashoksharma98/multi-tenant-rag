@@ -1,13 +1,13 @@
 import uuid
 from datetime import datetime
-from typing import Optional
+
 from pydantic import BaseModel
 
 
 class UsageLogResponse(BaseModel):
     id: uuid.UUID
     tenant_id: uuid.UUID
-    user_id: Optional[uuid.UUID] = None
+    user_id: uuid.UUID | None = None
     endpoint: str
     query_text: str
     prompt_tokens: int

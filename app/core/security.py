@@ -1,7 +1,7 @@
 import hashlib
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import bcrypt
@@ -31,7 +31,7 @@ def create_access_token(
     *, user_id: uuid.UUID, tenant_id: uuid.UUID, role: str
 ) -> tuple[str, datetime]:
     """Returns (jwt, expires_at)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {
         "sub": str(user_id),
@@ -59,7 +59,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
 def generate_refresh_token() -> tuple[str, str, datetime]:
     """Returns (raw_token, token_hash, expires_at). Only the hash is persisted."""
     raw_token = secrets.token_urlsafe(48)
-    expires_at = datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    expires_at = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
     return raw_token, hash_token(raw_token), expires_at
 
 

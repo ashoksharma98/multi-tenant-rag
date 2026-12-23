@@ -1,5 +1,5 @@
 import uuid
-from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 
@@ -19,4 +19,4 @@ class SearchResultChunk(BaseModel):
 class SearchResponse(BaseModel):
     query: str
     total_results: int
-    results: List[SearchResultChunk]
+    results: list[SearchResultChunk]

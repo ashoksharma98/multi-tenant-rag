@@ -1,5 +1,4 @@
 from abc import ABC, abstractmethod
-from typing import List
 
 from openai import AsyncAzureOpenAI
 
@@ -10,28 +9,28 @@ class BaseEmbeddingService(ABC):
     """Abstract interface for all vector embedding providers."""
 
     @abstractmethod
-    async def generate_embeddings(self, texts: List[str]) -> List[List[float]]:
+    async def generate_embeddings(self, texts: list[str]) -> list[list[float]]:
         """Generates dense vector embeddings for a batch of text strings."""
         pass
 
     @abstractmethod
-    async def generate_single_embedding(self, text: str) -> List[float]:
+    async def generate_single_embedding(self, text: str) -> list[float]:
         """Generates a single dense vector embedding for query/document text."""
         pass
 
 
-class AzureEmbeddingService:
+class AzureEmbeddingService(BaseEmbeddingService):
     """Async Embedding service using Azure OpenAI text-embedding-3-small."""
 
     def __init__(self):
         self.client = AsyncAzureOpenAI(
             api_key=settings.OPENAI_API_KEY,
             azure_endpoint=settings.AZURE_OPENAI_ENDPOINT,
-            api_version=settings.OPENAI_API_VERSION
+            api_version=settings.OPENAI_API_VERSION,
         )
         self.deployment_name = settings.AZURE_OPENAI_EMBEDDING_DEPLOYMENT
 
-    async def generate_embeddings(self, texts: List[str]) -> List[List[float]]:
+    async def generate_embeddings(self, texts: list[str]) -> list[list[float]]:
         """Generates dense vector embeddings for a batch of text strings."""
         if not texts:
             return []
@@ -45,7 +44,7 @@ class AzureEmbeddingService:
 
         return [data.embedding for data in response.data]
 
-    async def generate_single_embedding(self, text: str) -> List[float]:
+    async def generate_single_embedding(self, text: str) -> list[float]:
         """Generates a single dense vector embedding for query retrieval."""
         results = await self.generate_embeddings([text])
         return results[0]

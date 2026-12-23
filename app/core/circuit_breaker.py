@@ -63,7 +63,9 @@ class CircuitBreaker:
         try:
             await self._redis.delete(self._failures_key(name), self._open_key(name))
         except RedisError:
-            logger.warning("Circuit breaker backend unavailable; could not record success for %s.", name)
+            logger.warning(
+                "Circuit breaker backend unavailable; could not record success for %s.", name
+            )
 
     async def record_failure(self, name: str) -> None:
         try:
@@ -84,7 +86,11 @@ class CircuitBreaker:
                 logger.warning(
                     "Circuit breaker opened for %s after %d consecutive failures; "
                     "skipping it for %ds.",
-                    name, count, self._cooldown_seconds,
+                    name,
+                    count,
+                    self._cooldown_seconds,
                 )
         except RedisError:
-            logger.warning("Circuit breaker backend unavailable; could not record failure for %s.", name)
+            logger.warning(
+                "Circuit breaker backend unavailable; could not record failure for %s.", name
+            )

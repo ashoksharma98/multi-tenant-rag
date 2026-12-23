@@ -14,9 +14,8 @@ from app.core.config import settings
 from app.core.tokens import count_text_tokens
 from app.models.document import Document, DocumentChunk, DocumentStatus
 from app.services.chunking import RecursiveTokenChunker
-from app.services.extractor import DocumentExtractor
 from app.services.embedding import BaseEmbeddingService
-
+from app.services.extractor import DocumentExtractor
 
 # Canonical MIME type per accepted extension (see DocumentExtractor).
 ALLOWED_UPLOAD_TYPES: dict[str, str] = {
@@ -42,16 +41,14 @@ class DocumentIngestionService:
         db: AsyncSession,
         embedding_service: BaseEmbeddingService | None = None,
         chunk_size: int = 500,
-        chunk_overlap: int = 100
+        chunk_overlap: int = 100,
     ):
         # embedding_service is only required for `process_document` (the
         # Celery task always provides one); `create_pending_document` doesn't
         # need it, so callers that only do that can omit it.
         self.db = db
         self.embedding_service = embedding_service
-        self.chunker = RecursiveTokenChunker(
-            chunk_size=chunk_size, chunk_overlap=chunk_overlap
-        )
+        self.chunker = RecursiveTokenChunker(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
 
     @staticmethod
     def compute_content_hash(file_bytes: bytes) -> str:
@@ -261,6 +258,9 @@ class DocumentIngestionService:
         Either way, the document is left in FAILED state with an error_message
         before the exception propagates.
         """
+        if self.embedding_service is None:
+            raise RuntimeError("process_document requires an embedding service.")
+
         doc = await self.db.get(Document, document_id)
         if doc is None or doc.tenant_id != tenant_id:
             raise DocumentProcessingError(f"Document {document_id} not found for this tenant.")
@@ -292,7 +292,9 @@ class DocumentIngestionService:
                     document_id=doc.id,
                     tenant_id=tenant_id,
                 )
-                for idx, (chunk_text, vector) in enumerate(zip(text_chunks, embeddings))
+                for idx, (chunk_text, vector) in enumerate(
+                    zip(text_chunks, embeddings, strict=True)
+                )
             ]
             self.db.add_all(chunk_objects)
 
@@ -318,5 +320,7 @@ class DocumentIngestionService:
             raise
 
 
-def get_document_service(db: Annotated[AsyncSession, Depends(get_tenant_db)]) -> DocumentIngestionService:
+def get_document_service(
+    db: Annotated[AsyncSession, Depends(get_tenant_db)],
+) -> DocumentIngestionService:
     return DocumentIngestionService(db=db)

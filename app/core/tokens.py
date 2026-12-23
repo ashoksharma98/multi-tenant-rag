@@ -1,5 +1,3 @@
-from typing import Dict, List
-
 import tiktoken
 
 # A single universal encoding used as a resource-metering proxy across every
@@ -20,5 +18,5 @@ def count_text_tokens(text: str) -> int:
     return len(_ENCODING.encode(text))
 
 
-def count_message_tokens(messages: List[Dict[str, str]]) -> int:
+def count_message_tokens(messages: list[dict[str, str]]) -> int:
     return sum(count_text_tokens(m.get("content", "")) + _PER_MESSAGE_OVERHEAD for m in messages)

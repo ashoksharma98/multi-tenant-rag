@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated, List
+from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy import Row, func, select
@@ -17,7 +17,7 @@ class AnalyticsService:
 
     async def list_logs(
         self, tenant_id: uuid.UUID, limit: int = 50, user_id: uuid.UUID | None = None
-    ) -> List[UsageLog]:
+    ) -> list[UsageLog]:
         query = select(UsageLog).where(UsageLog.tenant_id == tenant_id)
         if user_id is not None:
             query = query.where(UsageLog.user_id == user_id)

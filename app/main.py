@@ -5,17 +5,17 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.v1.endpoints.analytics import router as analytics_router
+from app.api.v1.endpoints.auth import router as auth_router
+from app.api.v1.endpoints.chat import router as chat_router
+from app.api.v1.endpoints.documents import router as documents_router
+from app.api.v1.endpoints.rag import router as rag_router
+from app.api.v1.endpoints.search import router as search_router
+from app.api.v1.endpoints.tenants import router as tenants_router
 from app.core.config import settings
 from app.core.rate_limit import enforce_rate_limit, get_client_ip
 from app.core.redis_client import dispose_redis, get_redis
 from app.db.session import dispose_engine
-from app.api.v1.endpoints.auth import router as auth_router
-from app.api.v1.endpoints.tenants import router as tenants_router
-from app.api.v1.endpoints.documents import router as documents_router
-from app.api.v1.endpoints.search import router as search_router
-from app.api.v1.endpoints.rag import router as rag_router
-from app.api.v1.endpoints.chat import router as chat_router
-from app.api.v1.endpoints.analytics import router as analytics_router
 
 # Paths exempt from the global baseline limiter: health checks and API docs
 # tooling shouldn't compete with real traffic for the same per-IP budget.
@@ -23,7 +23,7 @@ _RATE_LIMIT_EXEMPT_PATHS = {"/health", "/docs", "/redoc", "/openapi.json"}
 
 
 logger = logging.getLogger(__name__)
-_IS_DEV =settings.ENVIRONMENT.lower() == "development"
+_IS_DEV = settings.ENVIRONMENT.lower() == "development"
 
 
 @asynccontextmanager

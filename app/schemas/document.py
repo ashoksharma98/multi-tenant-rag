@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Optional, List
+
 from pydantic import BaseModel, ConfigDict
 
 from app.models.document import DocumentStatus
@@ -22,14 +22,14 @@ class DocumentResponse(BaseModel):
     file_size_bytes: int
     status: DocumentStatus
     tenant_id: uuid.UUID
-    error_message: Optional[str] = None
+    error_message: str | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
 
 class DocumentDetailResponse(DocumentResponse):
-    chunks: List[DocumentChunkResponse] = []
+    chunks: list[DocumentChunkResponse] = []
 
 
 class DocumentUploadResponse(DocumentResponse):

@@ -1,4 +1,5 @@
 import io
+
 from pypdf import PdfReader
 
 
@@ -44,4 +45,4 @@ class DocumentExtractor:
             return full_text
 
         except Exception as e:
-            raise ValueError(f"Failed to extract PDF contents: {str(e)}")
+            raise ValueError(f"Failed to extract PDF contents: {str(e)}") from e

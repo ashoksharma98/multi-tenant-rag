@@ -1,7 +1,8 @@
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Callable
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request, status
 from redis.asyncio import Redis
@@ -67,9 +68,7 @@ def get_client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-async def enforce_rate_limit(
-    redis: Redis, key: str, limit: int, window_seconds: int
-) -> None:
+async def enforce_rate_limit(redis: Redis, key: str, limit: int, window_seconds: int) -> None:
     """
     Checks the limit and raises 429 if exceeded. Fails OPEN (lets the request
     through) if Redis itself is unreachable -- a rate limiter is a defense
@@ -92,7 +91,7 @@ async def enforce_rate_limit(
 
 def rate_limit_by_ip(
     bucket: str, limit: int, window_seconds: int
-) -> Callable[..., None]:
+) -> Callable[..., Awaitable[None]]:
     """Dependency factory: limits requests per client IP, for unauthenticated routes."""
 
     async def _dependency(
@@ -108,7 +107,7 @@ def rate_limit_by_ip(
 
 def rate_limit_by_tenant(
     bucket: str, limit: int, window_seconds: int
-) -> Callable[..., None]:
+) -> Callable[..., Awaitable[None]]:
     """Dependency factory: limits requests per tenant, for authenticated routes."""
 
     async def _dependency(
@@ -122,7 +121,7 @@ def rate_limit_by_tenant(
 
 def rate_limit_by_user(
     bucket: str, limit: int, window_seconds: int
-) -> Callable[..., None]:
+) -> Callable[..., Awaitable[None]]:
     """Dependency factory: limits requests per user, for authenticated routes."""
 
     async def _dependency(
@@ -134,7 +133,7 @@ def rate_limit_by_user(
     return _dependency
 
 
-def ai_usage_rate_limit_dependencies() -> list[Depends]:
+def ai_usage_rate_limit_dependencies() -> list[Any]:
     """
     Shared budget for every AI-costly endpoint (upload/search/rag/chat): one
     tenant-wide cap plus a tighter per-user cap inside it, so a single noisy

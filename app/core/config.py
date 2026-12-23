@@ -2,7 +2,6 @@ from pydantic import computed_field, model_validator
 from pydantic_core import MultiHostUrl
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
 # Values that appear in docs/examples and must never be used as a real key.
 _PLACEHOLDER_SECRET_PREFIXES = ("change-me", "changeme", "super_secret", "your-secret", "secret")
 
@@ -136,7 +135,7 @@ class Settings(BaseSettings):
 
     # Groq LLM
     GROQ_API_KEY: str | None = None
-    GROQ_MODEL: str = "openai/gpt-oss-120b" #"llama-3.3-70b-versatile"
+    GROQ_MODEL: str = "openai/gpt-oss-120b"  # "llama-3.3-70b-versatile"
 
     # Active LLM Provider (tried first; the other configured provider is used
     # as an automatic failover -- see FailoverLLMService)
@@ -155,12 +154,11 @@ class Settings(BaseSettings):
     LLM_CIRCUIT_FAILURE_THRESHOLD: int = 3
     LLM_CIRCUIT_COOLDOWN_SECONDS: int = 30
 
-
     @computed_field  # type: ignore[prop-decorator]
     @property
     def CELERY_BROKER_URL(self) -> str:
         return f"redis://{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
-    
+
     # Async Database URI construction
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -177,4 +175,4 @@ class Settings(BaseSettings):
         )
 
 
-settings = Settings()
+settings = Settings()  # type: ignore[call-arg]  # SECRET_KEY comes from the environment

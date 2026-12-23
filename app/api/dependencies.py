@@ -1,7 +1,7 @@
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Callable
+from typing import Annotated
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -16,12 +16,12 @@ from app.core.security import decode_access_token
 from app.db.session import get_async_db
 from app.models.tenant import Tenant
 from app.models.user import User, UserRole
-from app.services.embedding import BaseEmbeddingService, AzureEmbeddingService
+from app.services.embedding import AzureEmbeddingService, BaseEmbeddingService
 from app.services.llm import (
+    AzureOpenAILLMService,
     BaseLLMService,
     FailoverLLMService,
     GroqLLMService,
-    AzureOpenAILLMService,
 )
 
 _llm_service: BaseLLMService | None = None
@@ -56,13 +56,13 @@ async def get_token_payload(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Access token has expired.",
             headers=_UNAUTHORIZED_HEADERS,
-        )
+        ) from None
     except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid access token.",
             headers=_UNAUTHORIZED_HEADERS,
-        )
+        ) from None
 
     try:
         return TokenPayload(
@@ -75,7 +75,7 @@ async def get_token_payload(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Malformed access token.",
             headers=_UNAUTHORIZED_HEADERS,
-        )
+        ) from None
 
 
 @dataclass(frozen=True)
@@ -142,7 +142,7 @@ async def get_current_user(
     return ctx.user
 
 
-def require_roles(*roles: str) -> Callable[[TokenPayload], TokenPayload]:
+def require_roles(*roles: str) -> Callable[..., Awaitable[TokenPayload]]:
     """Dependency factory restricting a route to the given token roles (e.g. 'admin')."""
 
     async def _checker(

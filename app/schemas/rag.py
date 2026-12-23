@@ -1,5 +1,3 @@
-import uuid
-from typing import List, Optional
 from pydantic import BaseModel, Field
 
 from app.schemas.search import SearchResultChunk
@@ -14,4 +12,4 @@ class RAGQueryRequest(BaseModel):
 class RAGQueryResponse(BaseModel):
     query: str
     answer: str
-    sources: List[SearchResultChunk]
+    sources: list[SearchResultChunk]

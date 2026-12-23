@@ -84,4 +84,4 @@ def process_document_task(
         # Transient failure candidate (e.g. the embedding API briefly down).
         # self.retry() re-raises the original exception once max_retries is
         # exhausted, so the document still ends up correctly marked FAILED.
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc) from exc

@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated, List
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
 
@@ -37,11 +37,11 @@ async def create_session(
     return ChatSessionResponse.model_validate(session)
 
 
-@router.get("/sessions", response_model=List[ChatSessionResponse])
+@router.get("/sessions", response_model=list[ChatSessionResponse])
 async def list_sessions(
     tenant_id: Annotated[uuid.UUID, Depends(get_current_tenant_id)],
     service: Annotated[ChatService, Depends(get_chat_service)],
-) -> List[ChatSessionResponse]:
+) -> list[ChatSessionResponse]:
     sessions = await service.list_sessions(tenant_id)
     return [ChatSessionResponse.model_validate(s) for s in sessions]
 

@@ -2,8 +2,8 @@ import math
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Annotated, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import select, update
@@ -26,10 +26,11 @@ class _DefaultPlanSnapshot:
     (a live ORM instance isn't -- it's tied to the session that loaded it).
     Matches the handful of attributes signup actually reads off a Plan.
     """
+
     id: uuid.UUID
     credit_grant_amount: int
-    trial_period_days: Optional[int]
-    refill_interval_days: Optional[int]
+    trial_period_days: int | None
+    refill_interval_days: int | None
 
 
 _default_plan_cache: tuple[_DefaultPlanSnapshot, float] | None = None
@@ -97,7 +98,7 @@ class CreditService:
         the ledger insert depends on the tenant row existing first, and may
         order them wrong in the same flush otherwise.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         tenant.plan_id = plan.id
         tenant.credit_balance = plan.credit_grant_amount
         tenant.trial_ends_at = (
@@ -119,8 +120,8 @@ class CreditService:
         )
 
     async def get_credit_status(self, tenant_id: uuid.UUID) -> tuple[Tenant, Plan]:
-        tenant = await self.db.get(Tenant, tenant_id)
-        plan = await self.db.get(Plan, tenant.plan_id)
+        tenant = await self.db.get_one(Tenant, tenant_id)
+        plan = await self.db.get_one(Plan, tenant.plan_id)
         return tenant, plan
 
     async def ensure_access(self, tenant_id: uuid.UUID) -> None:
@@ -131,23 +132,33 @@ class CreditService:
         tenant = await self.db.get(Tenant, tenant_id)
         if tenant is None:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Tenant not found.")
-        plan = await self.db.get(Plan, tenant.plan_id)
+        plan = await self.db.get_one(Plan, tenant.plan_id)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Hard trial cutoff only applies to non-renewing plans -- a renewing
         # plan has no inherent end date (subscription cancellation is a
         # billing concern we don't have yet).
-        if plan.refill_interval_days is None and tenant.trial_ends_at and now >= tenant.trial_ends_at:
+        if (
+            plan.refill_interval_days is None
+            and tenant.trial_ends_at
+            and now >= tenant.trial_ends_at
+        ):
             raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, _TRIAL_ENDED_DETAIL)
 
-        if plan.refill_interval_days is not None and tenant.next_refill_at and now >= tenant.next_refill_at:
+        if (
+            plan.refill_interval_days is not None
+            and tenant.next_refill_at
+            and now >= tenant.next_refill_at
+        ):
             await self._apply_recurring_refill(tenant, plan, now)
 
         if tenant.credit_balance <= 0:
             raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, _INSUFFICIENT_CREDITS_DETAIL)
 
     async def _apply_recurring_refill(self, tenant: Tenant, plan: Plan, now: datetime) -> None:
+        # Callers only get here for plans that do refill.
+        assert plan.refill_interval_days is not None
         new_next_refill_at = now + timedelta(days=plan.refill_interval_days)
 
         # Atomic conditional UPDATE: only the first of any concurrently-racing
@@ -191,7 +202,7 @@ class CreditService:
         self,
         *,
         tenant_id: uuid.UUID,
-        user_id: Optional[uuid.UUID],
+        user_id: uuid.UUID | None,
         endpoint: str,
         query_text: str,
         prompt_tokens: int,
