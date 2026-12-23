@@ -36,3 +36,5 @@ jobs:
       # The same services file used locally, so CI and laptops can't drift.
       - run: docker compose -f docker-compose.test.yml up -d --wait
       - run: uv run pytest -n 4 --cov --cov-report=term-missing
+      # Fails on a retrieval regression or on stale committed embeddings.
+      - run: uv run python -m evals.run_eval --check

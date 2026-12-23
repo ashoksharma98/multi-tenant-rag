@@ -1,0 +1,3 @@
+# Hashed or compared across platforms: always check out with LF.
+evals/** text=auto eol=lf
+*.npz binary

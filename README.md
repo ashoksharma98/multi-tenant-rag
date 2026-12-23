@@ -18,6 +18,7 @@ Built as an end-to-end systems project: async API design, background job process
 - [Engineering Highlights](#engineering-highlights)
 - [Design Notes & Known Limitations](#design-notes--known-limitations)
 - [Testing](#testing)
+- [Retrieval Evaluation](#retrieval-evaluation)
 - [Deployment](#deployment)
 - [License](#license)
 
@@ -274,6 +275,31 @@ uv run pytest -n 2   # parallel workers; each needs roughly 200 MB of RAM
 Tests never read the database or API keys in your `.env`: they force their own local settings and refuse to run against a non-local Postgres.
 
 CI (`.github/workflows/ci.yml`) runs `ruff check`, `ruff format --check`, `mypy`, and `pytest` with coverage on every push and pull request.
+
+## Retrieval Evaluation
+
+`evals/` holds a labelled set over a small corpus written for this project (23 fictional company documents, 75 chunks): 50 answerable questions, each tied to the exact quotes that answer it, and 8 the corpus can't answer. Many documents overlap on purpose, such as country variants of one policy, a superseded edition, and two scanner models, because telling those apart is where retrieval goes wrong. **Recall@k** is the share of those quotes found in the top k chunks; **MRR** is the average of 1/rank of the first correct chunk.
+
+<!-- eval-table:start -->
+| Retrieval | Recall@1 | Recall@3 | Recall@5 | Recall@10 | MRR |
+|---|---|---|---|---|---|
+| vector | 0.660 | 0.940 | 0.980 | 1.000 | 0.816 |
+| keyword | 0.090 | 0.090 | 0.090 | 0.090 | 0.100 |
+| fused | 0.720 | 0.940 | 0.980 | 1.000 | 0.856 |
+<!-- eval-table:end -->
+
+```bash
+make eval         # or: uv run python -m evals.run_eval   (test services must be up)
+make eval-embed   # or: uv run python -m evals.embed      (needs Azure settings in .env)
+```
+
+What these numbers do and don't show:
+
+- **The embeddings are frozen.** Chunk and question vectors from the production embedding model are committed in `evals/embeddings/` with a manifest, so the eval is repeatable and needs no API key. It measures the retrieval and fusion logic, not live embedding calls; a separate test with a mocked API covers how those requests are made.
+- **Everything else is real:** the app's chunker and search code, on Postgres, as the restricted role with row-level security on.
+- **The set is small and clean.** Use it to compare changes to this system, not to predict quality on messy real-world documents. At this size, Postgres may scan every row rather than use the vector index.
+
+CI fails if Recall@5 or MRR drops more than 0.015 below `evals/results/baseline.json` in any mode, or if the committed embeddings no longer match the corpus, questions or chunker.
 
 ## Deployment
 

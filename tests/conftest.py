@@ -11,30 +11,18 @@ never see each other's rows.
 
 import os
 
-_WORKER = os.environ.get("PYTEST_XDIST_WORKER", "gw0")
-_WORKER_INDEX = int(_WORKER.removeprefix("gw"))
-_ADMIN_DB = os.environ.get("TEST_POSTGRES_DB", "ai_engine_test")
+from tests.local_db import create_migrated_database, use_local_database
 
-# Set BEFORE any `app` import. Real environment variables beat `.env`, so a
-# developer's .env (which may hold a remote database and real API keys) is
-# never used by tests. Empty values would be ignored (env_ignore_empty) and
-# fall back to .env, hence the explicit dummies.
+_WORKER = os.environ.get("PYTEST_XDIST_WORKER", "gw0")
+
+# Set BEFORE any `app` import. Empty values would be ignored
+# (env_ignore_empty) and fall back to .env, hence the explicit dummies.
+use_local_database(f"ai_engine_test_{_WORKER}")
 os.environ.update(
-    ENVIRONMENT="test",
-    SECRET_KEY="test-only-signing-key-0123456789-abcdefghij",
-    POSTGRES_SERVER=os.environ.get("TEST_POSTGRES_HOST", "127.0.0.1"),
-    POSTGRES_PORT=os.environ.get("TEST_POSTGRES_PORT", "55432"),
-    # The app connects as the restricted role, exactly as in production; only
-    # migrations and test setup use the superuser.
-    POSTGRES_USER="ai_engine_app",
-    POSTGRES_PASSWORD="app-test-password",
-    POSTGRES_MIGRATION_USER="postgres",
-    POSTGRES_MIGRATION_PASSWORD="postgres",
-    POSTGRES_DB=f"ai_engine_test_{_WORKER}",
-    REDIS_HOST=os.environ.get("TEST_REDIS_HOST", "127.0.0.1"),
+    REDIS_HOST="127.0.0.1",
     REDIS_PORT=os.environ.get("TEST_REDIS_PORT", "56379"),
     REDIS_DB="0",
-    REDIS_RATE_LIMIT_DB=str(1 + _WORKER_INDEX),
+    REDIS_RATE_LIMIT_DB=str(1 + int(_WORKER.removeprefix("gw"))),
     OPENAI_API_KEY="test-dummy",
     AZURE_OPENAI_ENDPOINT="http://127.0.0.1:9",
     OPENAI_DEPLOYMENT_ID="test-dummy",
@@ -45,10 +33,8 @@ import uuid  # noqa: E402
 from collections.abc import AsyncIterator, Awaitable, Callable  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 
-import asyncpg  # noqa: E402
 import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
-from alembic.config import Config  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import (  # noqa: E402
@@ -58,7 +44,6 @@ from sqlalchemy.ext.asyncio import (  # noqa: E402
 )
 
 import app.core.security as security  # noqa: E402
-from alembic import command  # noqa: E402
 from app.api.dependencies import get_embedding_service, get_llm_service  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.core.redis_client import dispose_redis, get_redis  # noqa: E402
@@ -68,43 +53,13 @@ from app.main import app as fastapi_app  # noqa: E402
 from app.tasks import ingestion as ingestion_task  # noqa: E402
 from tests.fakes import FakeEmbeddingService, FakeLLMService  # noqa: E402
 
-if settings.POSTGRES_SERVER not in ("127.0.0.1", "localhost"):
-    pytest.exit("Refusing to run: tests drop databases and must use a local Postgres.", 3)
-
 # Full-strength bcrypt only slows tests down; it isn't what they check.
 security.BCRYPT_ROUNDS = 4
 
 
-async def _recreate_database() -> None:
-    conn = await asyncpg.connect(
-        host=settings.POSTGRES_SERVER,
-        port=settings.POSTGRES_PORT,
-        user=settings.POSTGRES_MIGRATION_USER,
-        password=settings.POSTGRES_MIGRATION_PASSWORD,
-        database=_ADMIN_DB,
-    )
-    try:
-        # Roles are shared by every worker's database: take turns.
-        await conn.execute("SELECT pg_advisory_lock(1)")
-        role = settings.POSTGRES_USER
-        if not await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role):
-            await conn.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{settings.POSTGRES_PASSWORD}'")
-        await conn.execute(f'DROP DATABASE IF EXISTS "{settings.POSTGRES_DB}" WITH (FORCE)')
-        await conn.execute(f'CREATE DATABASE "{settings.POSTGRES_DB}"')
-    finally:
-        await conn.close()
-
-
 @pytest.fixture(scope="session")
 def migrated_database() -> None:
-    """A fresh database built by the real migrations, not metadata.create_all()."""
-    import asyncio
-
-    asyncio.run(_recreate_database())
-    # No ini file: alembic.ini's logging config would disable app loggers.
-    config = Config()
-    config.set_main_option("script_location", "alembic")
-    command.upgrade(config, "head")
+    create_migrated_database()
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
