@@ -1,10 +1,14 @@
 import uuid
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_embedding_service, get_llm_service, get_tenant_db
+from app.core.config import settings
+from app.core.tokens import count_message_tokens, count_text_tokens
 from app.models.document import DocumentChunk
 from app.services.embedding import BaseEmbeddingService
 from app.services.llm import BaseLLMService
@@ -21,6 +25,28 @@ SYSTEM_PROMPT_TEMPLATE = """You are an enterprise AI assistant answering questio
 ### Provided Context:
 {context_text}
 """
+
+
+REFUSAL = "I could not find an answer to this in your documents."
+
+
+@dataclass(frozen=True)
+class RAGResult:
+    tokens: AsyncGenerator[str, None]  # the whole answer in one piece unless streaming
+    chunks: list[tuple[DocumentChunk, float]]
+    messages: list[dict[str, str]]
+    refused: bool = False  # retrieval was too weak, so the LLM was not called
+
+    @property
+    def prompt_tokens(self) -> int:
+        return 0 if self.refused else count_message_tokens(self.messages)
+
+    def completion_tokens(self, answer: str) -> int:
+        return 0 if self.refused else count_text_tokens(answer)
+
+
+async def _once(text: str) -> AsyncGenerator[str, None]:
+    yield text
 
 
 class RAGService:
@@ -75,20 +101,30 @@ class RAGService:
         top_k: int = 5,
         stream: bool = False,
         chat_history: list[dict[str, str]] | None = None,
-    ):
+    ) -> RAGResult:
         """
         Executes hybrid retrieval, builds prompt messages with chat history,
-        and returns either a streamed generator or a complete response.
+        and returns the answer, streamed or complete. When retrieval is too
+        weak to answer from, refuses without calling the LLM.
         """
-        chunks = await self.retrieval_service.search(query=query, tenant_id=tenant_id, top_k=top_k)
+        found = await self.retrieval_service.retrieve(query, tenant_id, top_k)
+        # A follow-up such as "and in Norway?" scores low on its own although the
+        # conversation gives it meaning, so weak scores only count when nothing
+        # has been answered yet.
+        answered_before = any(
+            m["role"] == "assistant" and m["content"] != REFUSAL for m in chat_history or []
+        )
+        if not found.chunks or (not answered_before and found.is_weak(settings.RAG_MIN_SIMILARITY)):
+            return RAGResult(_once(REFUSAL), [], [], refused=True)
 
+        chunks = found.chunks
         messages = self.build_prompt_messages(query, chunks, chat_history)
 
         if stream:
-            return self.llm_service.stream_response(messages), chunks, messages
+            return RAGResult(self.llm_service.stream_response(messages), chunks, messages)
         else:
             answer = await self.llm_service.generate_response(messages)
-            return answer, chunks, messages
+            return RAGResult(_once(answer), chunks, messages)
 
 
 def get_rag_service(

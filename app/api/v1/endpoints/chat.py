@@ -80,7 +80,7 @@ async def send_message(
     llm: Annotated[BaseLLMService, Depends(get_llm_service)],
 ) -> ChatMessageResultResponse:
     """Grounded reply over the full conversation history; both turns are persisted."""
-    answer, chunks = await service.send_message(
+    answer, result = await service.send_message(
         tenant_id=user.tenant_id,
         user_id=user.id,
         session_id=session_id,
@@ -93,7 +93,8 @@ async def send_message(
         session_id=session_id,
         user_message=payload.message,
         assistant_response=answer.text,
-        sources=chunks_to_results(chunks),
+        sources=chunks_to_results(result.chunks),
         citations=citations_to_response(answer),
         invalid_citations=answer.invalid_citations,
+        refused=result.refused,
     )

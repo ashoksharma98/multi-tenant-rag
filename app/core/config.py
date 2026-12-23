@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     # most likely a scan whose only text is a page number or a stray label.
     PDF_MIN_PAGE_CHARS: int = 30
 
+    # Refuse to answer, without calling the LLM, when the best chunk's cosine
+    # similarity to the question is below this and no chunk matches by keyword.
+    # Chosen with evals/refusal_sweep.py for text-embedding-3-small; another
+    # embedding model needs its own value. -1 turns refusal off.
+    RAG_MIN_SIMILARITY: float = 0.35
+
     # Database connection parameters
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_PORT: int = 5432

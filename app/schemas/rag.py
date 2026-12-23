@@ -16,3 +16,5 @@ class RAGQueryResponse(BaseModel):
     citations: list[CitationResponse]
     # Chunk numbers the model cited that were not retrieved; removed from the answer.
     invalid_citations: list[int]
+    # True if retrieval was too weak to answer from, so the LLM was not called.
+    refused: bool

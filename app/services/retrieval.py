@@ -1,4 +1,6 @@
+import math
 import uuid
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends
@@ -8,6 +10,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import get_embedding_service, get_tenant_db
 from app.models.document import DocumentChunk
 from app.services.embedding import BaseEmbeddingService
+
+
+@dataclass(frozen=True)
+class Retrieval:
+    chunks: list[tuple[DocumentChunk, float]]  # with rank fusion scores
+    # Fusion scores depend only on rank, so the top one is about the same for
+    # good and hopeless matches. These two say how good the match really is.
+    best_similarity: float  # cosine; -1 when nothing was found
+    keyword_match: bool
+
+    def is_weak(self, min_similarity: float) -> bool:
+        # Codes and form numbers embed poorly ("form EX-7" scores 0.29), so an
+        # exact keyword match is enough on its own.
+        return not self.keyword_match and self.best_similarity < min_similarity
+
+
+def _cosine_similarity(a: list[float], b: list[float]) -> float:
+    norms = math.hypot(*a) * math.hypot(*b)
+    return math.sumprod(a, b) / norms if norms else 0.0
 
 
 class HybridSearchService:
@@ -24,8 +45,11 @@ class HybridSearchService:
     async def search(
         self, query: str, tenant_id: uuid.UUID, top_k: int = 5
     ) -> list[tuple[DocumentChunk, float]]:
+        return (await self.retrieve(query, tenant_id, top_k)).chunks
+
+    async def retrieve(self, query: str, tenant_id: uuid.UUID, top_k: int = 5) -> Retrieval:
         if not query.strip():
-            return []
+            return Retrieval([], -1.0, False)
 
         query_vector = await self.embedding_service.generate_single_embedding(query)
 
@@ -41,7 +65,16 @@ class HybridSearchService:
             vector_results=vector_candidates, keyword_results=keyword_candidates, top_k=top_k
         )
 
-        return rrf_results
+        return Retrieval(
+            chunks=rrf_results,
+            # Vector candidates come nearest first.
+            best_similarity=(
+                _cosine_similarity(query_vector, [float(x) for x in vector_candidates[0].embedding])
+                if vector_candidates
+                else -1.0
+            ),
+            keyword_match=bool(keyword_candidates),
+        )
 
     async def _vector_search(
         self, query_vector: list[float], tenant_id: uuid.UUID, limit: int

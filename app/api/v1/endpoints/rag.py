@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from app.api.dependencies import get_current_user
 from app.api.v1.common import chunks_to_results, citations_to_response, sse_event
 from app.core.rate_limit import ai_usage_rate_limit_dependencies
-from app.core.tokens import count_message_tokens, count_text_tokens
+from app.core.tokens import count_text_tokens
 from app.db.session import get_sessionmaker
 from app.db.tenant_context import tenant_info
 from app.models.user import User
@@ -52,37 +52,40 @@ async def rag_chat(
     start = time.perf_counter()
 
     if not payload.stream:
-        answer, chunks, messages = await rag.answer_query(
+        result = await rag.answer_query(
             query=payload.query, tenant_id=tenant_id, top_k=payload.top_k
         )
+        answer = "".join([token async for token in result.tokens])
         await credits.charge(
             tenant_id=tenant_id,
             user_id=user_id,
             endpoint="rag.chat",
             query_text=payload.query,
-            prompt_tokens=count_message_tokens(messages),
-            completion_tokens=count_text_tokens(answer),
+            prompt_tokens=result.prompt_tokens,
+            completion_tokens=result.completion_tokens(answer),
             embedding_tokens=count_text_tokens(payload.query),
-            chunks_retrieved=len(chunks),
+            chunks_retrieved=len(result.chunks),
             latency_ms=(time.perf_counter() - start) * 1000,
         )
-        cited = resolve_citations(answer, [chunk for chunk, _ in chunks])
+        cited = resolve_citations(answer, [chunk for chunk, _ in result.chunks])
         return RAGQueryResponse(
             query=payload.query,
             answer=cited.text,
-            sources=chunks_to_results(chunks),
+            sources=chunks_to_results(result.chunks),
             citations=citations_to_response(cited),
             invalid_citations=cited.invalid_citations,
+            refused=result.refused,
         )
 
-    token_stream, chunks, messages = await rag.answer_query(
+    result = await rag.answer_query(
         query=payload.query, tenant_id=tenant_id, top_k=payload.top_k, stream=True
     )
+    token_stream, chunks = result.tokens, result.chunks
     # Pull the first token before committing to a 200: if every provider is
     # down, the client gets a real 503 rather than a 200 with an error frame.
     first_token = await anext(token_stream, None)
     sources = [s.model_dump(mode="json") for s in chunks_to_results(chunks)]
-    prompt_tokens = count_message_tokens(messages)
+    prompt_tokens = result.prompt_tokens
     embedding_tokens = count_text_tokens(payload.query)
     query_text = payload.query
     chunk_count = len(chunks)
@@ -98,7 +101,7 @@ async def rag_chat(
                     endpoint="rag.chat.stream",
                     query_text=query_text,
                     prompt_tokens=prompt_tokens,
-                    completion_tokens=count_text_tokens("".join(parts)),
+                    completion_tokens=result.completion_tokens("".join(parts)),
                     embedding_tokens=embedding_tokens,
                     chunks_retrieved=chunk_count,
                     latency_ms=(time.perf_counter() - start) * 1000,
@@ -126,7 +129,7 @@ async def rag_chat(
                     "invalid_citations": cited.invalid_citations,
                 },
             )
-            yield sse_event("done", {})
+            yield sse_event("done", {"refused": result.refused})
         except Exception:
             logger.exception("RAG stream failed mid-response")
             yield sse_event("error", {"detail": "The response was interrupted. Please try again."})

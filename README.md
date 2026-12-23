@@ -37,6 +37,7 @@ Built as an end-to-end systems project: async API design, background job process
 - **Content-based deduplication** — SHA-256 hash of the file bytes, unique per tenant; re-uploading identical content reuses the existing document and does zero extra embedding work, with a race-safe insert path for concurrent duplicate uploads
 - **Hybrid search**: dense vector similarity (pgvector cosine distance) fused with sparse full-text search (Postgres `tsvector`/`websearch_to_tsquery`) via Reciprocal Rank Fusion (rank fusion with equal weights, not a reranking model)
 - Grounded chat: multi-turn sessions with persisted history, or one-shot RAG queries, with citations that carry the PDF page (or Markdown heading) and a supporting quote. Citations of chunks that were not retrieved are removed, or flagged in streamed answers
+- Questions with no good match in the documents are refused without calling the LLM, so they cost only the embedding (see [how the cutoff was chosen](#when-to-refuse))
 - Token-by-token SSE streaming for RAG responses
 
 **LLM Resilience**
@@ -306,6 +307,24 @@ What these numbers do and don't show:
 - **The set is small and clean.** Use it to compare changes to this system, not to predict quality on messy real-world documents. At this size, Postgres may scan every row rather than use the vector index.
 
 CI fails if Recall@5 or MRR drops more than 0.015 below `evals/results/baseline.json` in any mode, or if the committed embeddings no longer match the corpus, questions or chunker.
+
+### When to refuse
+
+The app refuses, without calling the LLM, when the best chunk's cosine similarity is below `RAG_MIN_SIMILARITY` (0.35) and no chunk matches by keyword. Rank fusion scores can't be used for this: they depend only on rank, so the top one looks much the same for good and hopeless matches. Refusals by threshold ([full sweep](evals/results/refusal-sweep.txt), `python -m evals.refusal_sweep`):
+
+| Threshold | Unanswerable refused (of 8) | Answerable wrongly refused (of 50) |
+|---|---|---|
+| 0.25 | 2 | 0 |
+| **0.35** | **3** | **0** |
+| 0.41 | 5 | 0 |
+| 0.45 | 6 | 9 |
+| 0.61 | 8 | 36 |
+
+- **It catches clearly unrelated questions, not every unanswerable one.** "What is the purchase price of a TW-200 scanner?" scores 0.604, above most answerable questions, because the documents discuss that scanner but not its price. Such questions still reach the LLM, which is told to say when the context has no answer; this eval doesn't measure how often it does.
+- **0.41 looks better here but isn't safe.** The weakest answerable question without a keyword match scores 0.420, so 0.41 would rest on a gap of 0.016. 0.35 leaves some room, because a wrong refusal is worse than one extra LLM call.
+- **The threshold was chosen and measured on the same 58 questions**, only 8 of them unanswerable, so expect somewhat different rates on other documents. It is specific to the embedding model.
+- **Keyword matches prevent refusal** because codes embed poorly: "form EX-7" scores only 0.294.
+- **In chat, it only applies until a question has been answered.** Follow-ups such as "and in Norway?" score low on their own.
 
 ## Deployment
 

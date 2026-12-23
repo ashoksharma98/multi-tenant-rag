@@ -142,7 +142,7 @@ async def test_chat_history_is_persisted_and_resent(
     await ingest(tenant_a, "Refunds are issued within thirty days.")
     session = await client.post("/chat/sessions", headers=tenant_a.headers, json={})
     path = f"/chat/sessions/{session.json()['id']}"
-    for message in ("first question", "second question"):
+    for message in ("When are refunds issued?", "second question"):
         sent = await client.post(
             f"{path}/messages", headers=tenant_a.headers, json={"message": message}
         )

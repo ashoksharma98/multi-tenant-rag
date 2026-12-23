@@ -8,14 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import get_tenant_db
-from app.core.tokens import count_message_tokens, count_text_tokens
+from app.core.tokens import count_text_tokens
 from app.models.chat import ChatMessage, ChatSession, MessageRole
-from app.models.document import DocumentChunk
 from app.services.citations import CitedAnswer, resolve_citations, strip_citations
 from app.services.credits import CreditService
 from app.services.embedding import BaseEmbeddingService
 from app.services.llm import BaseLLMService
-from app.services.rag import RAGService
+from app.services.rag import RAGResult, RAGService
 
 
 class ChatService:
@@ -80,11 +79,11 @@ class ChatService:
         top_k: int,
         embedder: BaseEmbeddingService,
         llm: BaseLLMService,
-    ) -> tuple[CitedAnswer, list[tuple[DocumentChunk, float]]]:
+    ) -> tuple[CitedAnswer, RAGResult]:
         """
         Verifies the session, runs grounded RAG over the full conversation
         history, persists both the user and assistant messages, charges the
-        tenant for the real usage, and returns (answer, source_chunks).
+        tenant for the real usage, and returns the checked answer and the RAG result.
         """
         await self._get_session(tenant_id, session_id)
 
@@ -101,14 +100,15 @@ class ChatService:
 
         rag_service = RAGService(db=self.db, embedding_service=embedder, llm_service=llm)
         start = time.perf_counter()
-        answer, chunks, prompt_messages = await rag_service.answer_query(
+        result = await rag_service.answer_query(
             query=message,
             tenant_id=tenant_id,
             top_k=top_k,
             chat_history=chat_history,
         )
+        answer = "".join([token async for token in result.tokens])
         latency_ms = (time.perf_counter() - start) * 1000
-        cited = resolve_citations(answer, [chunk for chunk, _ in chunks])
+        cited = resolve_citations(answer, [chunk for chunk, _ in result.chunks])
 
         self.db.add_all(
             [
@@ -133,14 +133,14 @@ class ChatService:
             user_id=user_id,
             endpoint="chat.message",
             query_text=message,
-            prompt_tokens=count_message_tokens(prompt_messages),
-            completion_tokens=count_text_tokens(answer),
+            prompt_tokens=result.prompt_tokens,
+            completion_tokens=result.completion_tokens(answer),
             embedding_tokens=count_text_tokens(message),
-            chunks_retrieved=len(chunks),
+            chunks_retrieved=len(result.chunks),
             latency_ms=latency_ms,
         )
 
-        return cited, chunks
+        return cited, result
 
 
 def get_chat_service(db: Annotated[AsyncSession, Depends(get_tenant_db)]) -> ChatService:

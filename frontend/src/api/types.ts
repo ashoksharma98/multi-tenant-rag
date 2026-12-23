@@ -123,6 +123,8 @@ export interface SearchResponse {
 }
 
 export interface RAGQueryResponse extends CitationCheck {
+  /** Nothing relevant was found, so the LLM was not called. */
+  refused: boolean;
   query: string;
   answer: string;
   sources: SearchResultChunk[];
@@ -150,6 +152,7 @@ export interface ChatSessionDetailResponse extends ChatSessionResponse {
 }
 
 export interface ChatMessageResultResponse extends CitationCheck {
+  refused: boolean;
   session_id: string;
   user_message: string;
   assistant_response: string;
