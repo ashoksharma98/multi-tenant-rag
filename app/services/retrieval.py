@@ -22,7 +22,7 @@ class HybridSearchService:
         self.rrf_k = rrf_k
 
     async def search(
-        self, query: str, tenant_id: uuid.UUID, top_k: int = 5, vector_weight: float = 0.5
+        self, query: str, tenant_id: uuid.UUID, top_k: int = 5
     ) -> list[tuple[DocumentChunk, float]]:
         if not query.strip():
             return []

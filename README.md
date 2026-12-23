@@ -35,7 +35,7 @@ Built as an end-to-end systems project: async API design, background job process
 - Upload PDF / TXT / Markdown documents per tenant
 - Async pipeline (Celery): extract text → chunk → embed → store, so uploads return immediately instead of blocking on LLM calls
 - **Content-based deduplication** — SHA-256 hash of the file bytes, unique per tenant; re-uploading identical content reuses the existing document and does zero extra embedding work, with a race-safe insert path for concurrent duplicate uploads
-- **Hybrid search**: dense vector similarity (pgvector cosine distance) fused with sparse full-text search (Postgres `tsvector`/`websearch_to_tsquery`) via Reciprocal Rank Fusion
+- **Hybrid search**: dense vector similarity (pgvector cosine distance) fused with sparse full-text search (Postgres `tsvector`/`websearch_to_tsquery`) via Reciprocal Rank Fusion (rank fusion with equal weights, not a reranking model)
 - Grounded chat: multi-turn sessions with persisted history, or one-shot RAG queries, both with cited source chunks
 - Token-by-token SSE streaming for RAG responses
 
