@@ -2,13 +2,14 @@ import json
 import uuid
 
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.analytics import UsageLog
+from app.models.document import Document, DocumentChunk
 from app.services.retrieval import HybridSearchService
 from tests.conftest import Account, Ingest, tenant_session
-from tests.fakes import FakeEmbeddingService, FakeLLMService
+from tests.fakes import EMBEDDING_DIM, FakeEmbeddingService, FakeLLMService
 
 
 async def test_search_ranks_the_matching_document_first(
@@ -37,6 +38,54 @@ def test_keyword_search_uses_the_stored_vector() -> None:
     sql = str(HybridSearchService._keyword_statement("q", uuid.uuid4(), 5).compile())
     assert "document_chunks.search_vector @@" in sql
     assert "to_tsvector" not in sql
+
+
+async def test_small_tenant_gets_k_results_from_a_shared_vector_index(
+    db: AsyncSession, tenant_a: Account, tenant_b: Account, embedder: FakeEmbeddingService
+) -> None:
+    """Tenant B's 300 chunks are all nearer to the query than any of tenant A's 10."""
+
+    def vector(*axes: int) -> list[float]:
+        return [1.0 if i in axes else 0.0 for i in range(EMBEDDING_DIM)]
+
+    for account, count, main_axis in ((tenant_b, 300, 0), (tenant_a, 10, 1000)):
+        document = Document(
+            id=uuid.uuid4(),
+            title="d",
+            file_path="d",
+            file_type="text/plain",
+            file_size_bytes=1,
+            tenant_id=account.tenant_id,
+        )
+        db.add(document)
+        await db.flush()
+        db.add_all(
+            DocumentChunk(
+                chunk_index=i,
+                content="x",
+                embedding=vector(main_axis, main_axis + 1 + i),
+                document_id=document.id,
+                tenant_id=account.tenant_id,
+            )
+            for i in range(count)
+        )
+    await db.commit()
+
+    query = vector(0)
+    async with tenant_session(tenant_a.tenant_id) as session:
+        # The planner may avoid the index on a table this small; force it.
+        for option in ("enable_seqscan", "enable_bitmapscan", "enable_sort"):
+            await session.execute(text(f"SET LOCAL {option} = off"))
+        plain = (
+            select(DocumentChunk.id)
+            .order_by(DocumentChunk.embedding.cosine_distance(query))
+            .limit(10)
+        )
+        # Proves the setup triggers the problem, so the check below means something.
+        assert len((await session.execute(plain)).all()) < 10
+
+        service = HybridSearchService(session, embedder)
+        assert len(await service._vector_search(query, tenant_a.tenant_id, 10)) == 10
 
 
 async def test_rag_answer_sends_context_to_the_model_and_returns_sources(

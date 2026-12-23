@@ -47,15 +47,22 @@ class HybridSearchService:
         self, query_vector: list[float], tenant_id: uuid.UUID, limit: int
     ) -> list[DocumentChunk]:
         """Dense similarity search using pgvector cosine distance."""
+        # The HNSW index returns the nearest chunks of ANY tenant (ef_search of
+        # them) and the tenant filter runs afterwards, which can leave fewer
+        # than `limit`, even zero. Iterative scans keep going until enough
+        # rows pass the filter. Needs pgvector 0.8+; lasts for this transaction.
+        await self.db.execute(select(func.set_config("hnsw.iterative_scan", "strict_order", True)))
 
-        stmt = (
-            select(DocumentChunk)
-            .where(DocumentChunk.tenant_id == tenant_id)
-            .order_by(DocumentChunk.embedding.cosine_distance(query_vector))
-            .limit(limit)
-        )
-        result = await self.db.execute(stmt)
-        return list(result.scalars().all())
+        distance = DocumentChunk.embedding.cosine_distance(query_vector)
+        nearest = select(DocumentChunk).where(DocumentChunk.tenant_id == tenant_id).limit(limit)
+        chunks = list((await self.db.execute(nearest.order_by(distance))).scalars().all())
+        if len(chunks) < limit:
+            # Either the tenant has fewer chunks than that (so this is cheap),
+            # or the scan hit its limit or couldn't reach them in the graph.
+            # "+ 0" stops Postgres using the vector index: an exact search.
+            exact = nearest.order_by(distance + 0)
+            chunks = list((await self.db.execute(exact)).scalars().all())
+        return chunks
 
     async def _keyword_search(
         self, query_text: str, tenant_id: uuid.UUID, limit: int
