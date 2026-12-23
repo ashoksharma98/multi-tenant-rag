@@ -111,6 +111,7 @@ class DocumentIngestionService:
         doc.file_size_bytes = file_size_bytes
         doc.status = DocumentStatus.PENDING
         doc.error_message = None
+        doc.skipped_pages = []
         await self.db.commit()
         await self.db.refresh(doc)
         return doc
@@ -307,10 +308,20 @@ class DocumentIngestionService:
             except ValueError as e:
                 raise DocumentProcessingError(str(e)) from e
 
-            if not any(page.text.strip() for page in pages):
-                raise DocumentProcessingError("Document contains no extractable text.")
+            usable, skipped = [], []
+            for page in pages:
+                if page.is_usable(settings.PDF_MIN_PAGE_CHARS):
+                    usable.append(page)
+                elif page.number is not None:
+                    skipped.append(page.number)
+            if not usable:
+                raise DocumentProcessingError(
+                    "Little or no extractable text; scanned PDFs are not supported yet."
+                    if content_type == ALLOWED_UPLOAD_TYPES["pdf"]
+                    else "Document contains no extractable text."
+                )
 
-            source_chunks = self.split_pages(pages, content_type)
+            source_chunks = self.split_pages(usable, content_type)
             text_chunks = [chunk.text for chunk in source_chunks]
 
             if not text_chunks:
@@ -332,6 +343,7 @@ class DocumentIngestionService:
             ]
             self.db.add_all(chunk_objects)
 
+            doc.skipped_pages = skipped
             doc.status = DocumentStatus.COMPLETED
             await self.db.commit()
             await self.db.refresh(doc)

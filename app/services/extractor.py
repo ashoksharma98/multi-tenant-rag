@@ -13,6 +13,11 @@ class ExtractedPage:
     number: int | None  # 1-based position in the PDF; None for formats without pages
     text: str
 
+    def is_usable(self, min_pdf_chars: int) -> bool:
+        """Only letters and digits count, so dotted lines and rules don't."""
+        required = 1 if self.number is None else min_pdf_chars
+        return sum(c.isalnum() for c in self.text) >= required
+
 
 class DocumentExtractor:
     """Extracts text content from various file formats."""

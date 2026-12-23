@@ -67,6 +67,9 @@ export interface DocumentResponse {
   status: DocumentStatus;
   tenant_id: string;
   error_message: string | null;
+  /** PDF pages left out for having little or no text; `warning` says so in words. */
+  skipped_pages: number[];
+  warning: string | null;
   created_at: string;
 }
 

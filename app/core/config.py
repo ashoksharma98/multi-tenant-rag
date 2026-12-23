@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
     INVITE_EXPIRE_HOURS: int = 72
 
+    # A PDF page with fewer letters and digits than this is not indexed: it is
+    # most likely a scan whose only text is a page number or a stray label.
+    PDF_MIN_PAGE_CHARS: int = 30
+
     # Database connection parameters
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_PORT: int = 5432

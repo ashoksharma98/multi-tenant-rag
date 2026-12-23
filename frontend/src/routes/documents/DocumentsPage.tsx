@@ -74,6 +74,7 @@ export function DocumentsPage() {
                     {doc.status === "failed" && doc.error_message && (
                       <p className="mt-0.5 text-xs text-red-600">{doc.error_message}</p>
                     )}
+                    {doc.warning && <p className="mt-0.5 text-xs text-amber-700">{doc.warning}</p>}
                   </td>
                   <td className="px-5 py-3 whitespace-nowrap text-slate-600">{formatBytes(doc.file_size_bytes)}</td>
                   <td className="px-5 py-3">

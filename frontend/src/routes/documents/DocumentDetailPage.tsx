@@ -49,6 +49,7 @@ export function DocumentDetailPage() {
       </p>
 
       {doc.status === "failed" && <Alert>{doc.error_message ?? "Processing failed."}</Alert>}
+      {doc.warning && <Alert tone="info">{doc.warning}</Alert>}
       {isInFlight(doc.status) && <Alert tone="info">This document is still being processed. This page updates automatically.</Alert>}
 
       {doc.chunks.length > 0 && (

@@ -3,6 +3,7 @@ import uuid
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    ARRAY,
     Computed,
     ForeignKey,
     Index,
@@ -36,6 +37,11 @@ class Document(Base, TimestampMixin):
         String(20), default=DocumentStatus.PENDING, nullable=False
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # 1-based numbers of PDF pages left out for having little or no text.
+    skipped_pages: Mapped[list[int]] = mapped_column(
+        ARRAY(Integer), default=list, server_default="{}", nullable=False
+    )
 
     # SHA-256 (hex) of the raw uploaded bytes, used for tenant-scoped content
     # deduplication. Nullable because documents ingested before this column
