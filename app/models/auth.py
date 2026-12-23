@@ -14,6 +14,9 @@ class RefreshToken(Base):
     Opaque refresh tokens, stored hashed so a leaked DB dump can't be used to
     impersonate sessions. The raw token is only ever returned to the client once,
     at issuance. Rotated on every use (old row marked revoked, a new row created).
+
+    All tokens descending from one login share a family. Seeing a revoked token
+    again means two parties hold copies, so the whole family is revoked.
     """
 
     __tablename__ = "refresh_tokens"
@@ -31,6 +34,7 @@ class RefreshToken(Base):
         nullable=False,
         index=True,
     )
+    family_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

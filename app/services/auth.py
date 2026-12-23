@@ -1,3 +1,4 @@
+import logging
 import re
 import secrets
 import uuid
@@ -5,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +29,8 @@ from app.models.user import User, UserRole
 from app.schemas.auth import AcceptInviteRequest, InviteCreateRequest, LoginRequest, SignupRequest
 from app.services.credits import CreditService, _DefaultPlanSnapshot
 
+logger = logging.getLogger(__name__)
+
 
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
@@ -43,8 +46,13 @@ class AuthService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    def _issue_tokens(self, user: User) -> tuple[str, datetime, str]:
-        """Creates an access token and a brand-new refresh token row for the user."""
+    def _issue_tokens(
+        self, user: User, family_id: uuid.UUID | None = None
+    ) -> tuple[str, datetime, str]:
+        """
+        Creates an access token and a brand-new refresh token row for the user.
+        A login starts a new token family; a refresh continues its own.
+        """
         access_token, access_expires_at = create_access_token(
             user_id=user.id, tenant_id=user.tenant_id, role=user.role
         )
@@ -53,6 +61,7 @@ class AuthService:
             RefreshToken(
                 user_id=user.id,
                 tenant_id=user.tenant_id,
+                family_id=family_id or uuid.uuid4(),
                 token_hash=refresh_hash,
                 expires_at=refresh_expires_at,
             )
@@ -147,39 +156,70 @@ class AuthService:
         return user, access_token, raw_refresh, access_expires_at
 
     async def refresh(self, raw_refresh_token: str) -> tuple[User, str, str, datetime]:
-        token_hash = hash_token(raw_refresh_token)
-        await allow_token_lookup(self.db, token_hash)
-        result = await self.db.execute(
-            select(RefreshToken).where(RefreshToken.token_hash == token_hash)
-        )
-        stored = result.scalar_one_or_none()
+        invalid = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token.")
+        found = await self._lock_session(raw_refresh_token)
+        if found is None:
+            raise invalid
+        stored, user = found
 
         now = datetime.now(UTC)
-        if not stored or stored.revoked_at is not None or stored.expires_at < now:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token.")
-
-        await set_tenant(self.db, stored.tenant_id)
-        user = await self.db.get(User, stored.user_id)
-        if not user or not user.is_active:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token.")
+        if stored.revoked_at is not None:
+            # Either a thief is using a stolen copy, or the thief got there first
+            # and this is the real user. We can't tell, so nobody keeps the session.
+            revoked = await self._revoke_family(stored.family_id, now)
+            await self.db.commit()
+            if revoked:
+                logger.warning("Refresh token reuse for user %s: ended the session", stored.user_id)
+            raise invalid
+        if stored.expires_at < now or not user.is_active:
+            raise invalid
 
         # Rotate: revoke the token just used, issue a brand-new pair.
         stored.revoked_at = now
-        access_token, access_expires_at, raw_refresh = self._issue_tokens(user)
+        access_token, access_expires_at, raw_refresh = self._issue_tokens(user, stored.family_id)
         await self.db.commit()
         return user, access_token, raw_refresh, access_expires_at
 
     async def logout(self, raw_refresh_token: str) -> None:
+        found = await self._lock_session(raw_refresh_token)
+        if found is not None:
+            await self._revoke_family(found[0].family_id, datetime.now(UTC))
+            await self.db.commit()
+
+    async def _lock_session(self, raw_refresh_token: str) -> tuple[RefreshToken, User] | None:
+        """
+        The token and its user, with the user locked until the transaction ends.
+        Refreshes of one user therefore take turns: a token can't be rotated
+        twice at once, nor a new one appear while its family is being revoked.
+        """
         token_hash = hash_token(raw_refresh_token)
         await allow_token_lookup(self.db, token_hash)
+        by_hash = select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+        stored = (await self.db.execute(by_hash)).scalar_one_or_none()
+        if stored is None:
+            return None
+        await set_tenant(self.db, stored.tenant_id)
+        user = (
+            await self.db.execute(
+                # "No key" still lets other logins insert tokens for this user.
+                select(User).where(User.id == stored.user_id).with_for_update(key_share=True)
+            )
+        ).scalar_one_or_none()
+        if user is None:
+            return None
+        # Read again: another request may have rotated it while we waited.
+        await self.db.refresh(stored)
+        return stored, user
+
+    async def _revoke_family(self, family_id: uuid.UUID, now: datetime) -> bool:
+        """Ends the session everywhere. True if it was still alive."""
         result = await self.db.execute(
-            select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+            update(RefreshToken)
+            .where(RefreshToken.family_id == family_id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=now)
+            .returning(RefreshToken.id)
         )
-        stored = result.scalar_one_or_none()
-        if stored and stored.revoked_at is None:
-            await set_tenant(self.db, stored.tenant_id)
-            stored.revoked_at = datetime.now(UTC)
-            await self.db.commit()
+        return bool(result.all())
 
     async def create_invite(
         self, tenant_id: uuid.UUID, invited_by: User, data: InviteCreateRequest

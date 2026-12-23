@@ -29,10 +29,18 @@ export function extractMessage(status: number, body: ApiErrorBody | null): strin
 // once and each independently called /auth/refresh, the second call would
 // find the token already rotated out from under it and fail. Sharing one
 // in-flight promise means every concurrent 401 waits on the SAME refresh.
+// The lock and rehydrate() below do the same across browser tabs, which each hold
+// their own copy: the server treats a second use as theft and ends the session.
 let refreshPromise: Promise<string | null> | null = null;
 
 async function performRefresh(): Promise<string | null> {
-  const refreshToken = useAuthStore.getState().refreshToken;
+  const before = useAuthStore.getState();
+  await useAuthStore.persist.rehydrate();
+  const latest = useAuthStore.getState();
+  if (latest.user?.id !== before.user?.id) return null; // another tab logged out, or in as someone else
+  if (latest.refreshToken !== before.refreshToken) return latest.accessToken; // another tab already refreshed
+
+  const refreshToken = latest.refreshToken;
   if (!refreshToken) return null;
 
   try {
@@ -56,7 +64,11 @@ async function performRefresh(): Promise<string | null> {
 
 export function refreshAccessToken(): Promise<string | null> {
   if (!refreshPromise) {
-    refreshPromise = performRefresh().finally(() => {
+    // Web Locks need HTTPS or localhost; without them, tabs may still collide.
+    const run = navigator.locks
+      ? navigator.locks.request("ai-engine-refresh", performRefresh)
+      : performRefresh();
+    refreshPromise = run.finally(() => {
       refreshPromise = null;
     });
   }

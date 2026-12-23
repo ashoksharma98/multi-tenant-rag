@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -65,6 +67,45 @@ async def test_rotated_token_can_be_refreshed_again(client: AsyncClient, tenant_
         response = await client.post("/auth/refresh", json={"refresh_token": token})
         assert response.status_code == 200
         token = response.json()["refresh_token"]
+
+
+async def _refresh(client: AsyncClient, token: str) -> tuple[int, str]:
+    response = await client.post("/auth/refresh", json={"refresh_token": token})
+    return response.status_code, response.json().get("refresh_token", "")
+
+
+async def test_reusing_a_rotated_token_ends_that_session_only(
+    client: AsyncClient, tenant_a: Account
+) -> None:
+    login = {"email": tenant_a.email, "password": PASSWORD}
+    other_device = (await client.post("/auth/login", json=login)).json()["refresh_token"]
+    stolen = tenant_a.refresh_token
+    _, second = await _refresh(client, stolen)
+    _, current = await _refresh(client, second)
+
+    # An old copy turns up: the token in use stops working too.
+    assert (await _refresh(client, stolen))[0] == 401
+    assert (await _refresh(client, current))[0] == 401
+    # Another login is another family.
+    assert (await _refresh(client, other_device))[0] == 200
+
+
+async def test_simultaneous_refreshes_never_leave_a_usable_token_behind(
+    client: AsyncClient, tenant_a: Account
+) -> None:
+    results = await asyncio.gather(*(_refresh(client, tenant_a.refresh_token) for _ in range(4)))
+    assert sorted(status for status, _ in results) == [200, 401, 401, 401]
+    # The other three were reuse, so the one token that was issued is dead as well.
+    [issued] = [token for status, token in results if status == 200]
+    assert (await _refresh(client, issued))[0] == 401
+
+
+async def test_logout_with_an_outdated_token_still_ends_the_session(
+    client: AsyncClient, tenant_a: Account
+) -> None:
+    _, current = await _refresh(client, tenant_a.refresh_token)
+    await client.post("/auth/logout", json={"refresh_token": tenant_a.refresh_token})
+    assert (await _refresh(client, current))[0] == 401
 
 
 async def test_logout_revokes_refresh_token(client: AsyncClient, tenant_a: Account) -> None:

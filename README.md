@@ -26,7 +26,7 @@ Built as an end-to-end systems project: async API design, background job process
 
 **Multi-tenancy & Auth**
 - Email/password signup (creates a new tenant + its first admin) and login
-- JWT access tokens + rotating, single-use refresh tokens (old token revoked the moment a new one is issued)
+- JWT access tokens + rotating, single-use refresh tokens (old token revoked the moment a new one is issued). If a used token turns up again, every token from that login is revoked
 - Role-based access control (`admin` / `member`) enforced server-side on every protected route
 - Admin-only teammate invites (token-based accept flow): an admin invites an email as a `member`, and the invite link is shown once for them to share (email delivery is not wired up). An email can belong to only one workspace, so inviting an address that is already registered is rejected up front, and an open invite whose email later signs up elsewhere is shown as "Unavailable - already registered"
 - Two layers of tenant isolation: queries filter by the tenant from the caller's signed JWT (never a client-supplied header), and Postgres **row-level security** enforces the same rule underneath, so a forgotten filter returns nothing instead of another tenant's data
@@ -269,7 +269,7 @@ Deliberate simplifications, kept to make the project easy to follow:
 
 - **One workspace per user.** Emails are unique system-wide and a user belongs to exactly one tenant; there is no workspace switcher or multi-membership.
 - **Invites are bearer links.** Anyone holding the link can accept it until it expires (72 hours); there is no email delivery, and no revoke/resend yet. Invites are for the `member` role only in the UI.
-- **Tokens live in `localStorage`** (sent as `Authorization: Bearer`), which is exposed to XSS; refresh tokens rotate on every use but there is no reuse detection.
+- **Tokens live in `localStorage`** (sent as `Authorization: Bearer`), which is exposed to XSS. Reuse of a stolen refresh token ends the session, but access tokens already issued stay valid until they expire (30 minutes).
 - **Scanned PDFs are not supported yet.** Only the text layer is read. Image-only pages are skipped and listed in a warning on the document; a page needs at least 30 letters or digits to be indexed (`PDF_MIN_PAGE_CHARS`), so very short pages are skipped too. A PDF with no usable page fails with a clear reason and is not charged.
 - **Citation checks cover the source, not the claim.** They confirm that a cited chunk was retrieved and show its sentence with the most words in common with the claim; they do not prove that the sentence supports it. Chunks never span PDF pages, so a sentence that crosses a page break is split. Documents uploaded before page numbers were stored have none, and re-uploading the same file does not add them, because it is recognised as a duplicate; delete the document first.
 - **Keyword search only matches chunks containing every meaningful word of the question.** Full questions rarely match (keyword-only Recall@5 is 0.09), so it mostly helps with short, exact queries such as error codes. Matching any word instead was tested and rejected: it raised keyword-only Recall@5 to 0.93, but its weaker matches pushed correct vector results down, and fused MRR fell from 0.856 to 0.836 at best, whatever the fusion weight ([results](evals/results/keyword-or-experiment.txt)).
