@@ -6,6 +6,7 @@ deliberately left out: every query here is what a forgotten filter looks like.
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -17,10 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app import main
 from app.db.session import get_sessionmaker
 from app.db.tenant_context import allow_email_lookup, role_bypasses_rls
+from app.models.analytics import UsageLog
+from app.models.auth import TenantInvite
+from app.models.chat import ChatMessage, ChatSession, MessageRole
 from app.models.document import Document, DocumentChunk
 from app.models.user import User
 from app.services.ingestion import DocumentProcessingError
-from tests.conftest import PASSWORD, Account, Ingest, QueuedTask, tenant_session
+from tests.conftest import PASSWORD, Account, QueuedTask, tenant_session
 from tests.fakes import embed
 
 TENANT_TABLES = [
@@ -46,26 +50,50 @@ class TwoTenants:
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def populated(
-    client: AsyncClient, tenant_a: Account, tenant_b: Account, ingest: Ingest
-) -> TwoTenants:
-    """Both tenants have at least one row in every tenant-scoped table."""
+async def populated(db: AsyncSession, tenant_a: Account, tenant_b: Account) -> TwoTenants:
+    """
+    Both tenants have at least one row in every tenant-scoped table. Signup
+    creates the tenant, user, refresh token and ledger rows; the rest are
+    inserted directly, since going through the API here would be slow.
+    """
     docs = []
     for account in (tenant_a, tenant_b):
-        docs.append(uuid.UUID(await ingest(account, "The falcon launch code is secret.")))
-        session = await client.post("/chat/sessions", headers=account.headers, json={})
-        sent = await client.post(
-            f"/chat/sessions/{session.json()['id']}/messages",
-            headers=account.headers,
-            json={"message": "What is the falcon code?"},
+        tenant_id = account.tenant_id
+        doc = Document(
+            id=uuid.uuid4(),
+            title="notes.txt",
+            file_path="notes.txt",
+            file_type="text/plain",
+            file_size_bytes=1,
+            tenant_id=tenant_id,
         )
-        assert sent.status_code == 200
-        invited = await client.post(
-            "/tenants/invites",
-            headers=account.headers,
-            json={"email": f"guest-{account.email}"},
+        chat = ChatSession(id=uuid.uuid4(), tenant_id=tenant_id)
+        db.add_all([doc, chat])
+        await db.flush()
+        content = "The falcon launch code is secret."
+        db.add_all(
+            [
+                DocumentChunk(
+                    chunk_index=0,
+                    content=content,
+                    embedding=embed(content),
+                    document_id=doc.id,
+                    tenant_id=tenant_id,
+                ),
+                ChatMessage(
+                    session_id=chat.id, tenant_id=tenant_id, role=MessageRole.USER, content="hi"
+                ),
+                UsageLog(tenant_id=tenant_id, endpoint="test", query_text="q"),
+                TenantInvite(
+                    tenant_id=tenant_id,
+                    email=f"guest-{account.email}",
+                    token_hash=uuid.uuid4().hex,
+                    expires_at=datetime.now(UTC) + timedelta(days=1),
+                ),
+            ]
         )
-        assert invited.status_code == 201
+        await db.commit()
+        docs.append(doc.id)
     return TwoTenants(tenant_a, tenant_b, *docs)
 
 
