@@ -9,7 +9,7 @@ from app.api.dependencies import (
     get_embedding_service,
     get_llm_service,
 )
-from app.api.v1.common import chunks_to_results
+from app.api.v1.common import chunks_to_results, citations_to_response
 from app.core.rate_limit import ai_usage_rate_limit_dependencies
 from app.models.user import User
 from app.schemas.chat import (
@@ -92,6 +92,8 @@ async def send_message(
     return ChatMessageResultResponse(
         session_id=session_id,
         user_message=payload.message,
-        assistant_response=answer,
+        assistant_response=answer.text,
         sources=chunks_to_results(chunks),
+        citations=citations_to_response(answer),
+        invalid_citations=answer.invalid_citations,
     )

@@ -7,7 +7,7 @@ import { isInFlight, StatusBadge } from "@/components/documents/StatusBadge";
 import { Alert } from "@/components/ui/Alert";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
 import { FullPageSpinner } from "@/components/ui/Spinner";
-import { formatBytes, formatDateTime } from "@/lib/format";
+import { formatBytes, formatDateTime, formatLocation } from "@/lib/format";
 
 export function DocumentDetailPage() {
   const { id = "" } = useParams();
@@ -59,7 +59,10 @@ export function DocumentDetailPage() {
           <CardBody className="space-y-4">
             {doc.chunks.map((chunk) => (
               <div key={chunk.id} className="rounded-md border border-slate-100 bg-slate-50 p-3">
-                <p className="mb-1 text-xs font-medium text-slate-400">Chunk {chunk.chunk_index + 1}</p>
+                <p className="mb-1 text-xs font-medium text-slate-400">
+                  Chunk {chunk.chunk_index + 1}
+                  {(chunk.page_number !== null || chunk.section !== null) && ` · ${formatLocation(chunk)}`}
+                </p>
                 <p className="text-sm whitespace-pre-wrap text-slate-700">{chunk.content}</p>
               </div>
             ))}

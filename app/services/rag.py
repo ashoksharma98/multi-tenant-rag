@@ -15,7 +15,7 @@ SYSTEM_PROMPT_TEMPLATE = """You are an enterprise AI assistant answering questio
 ### Instructions:
 1. Base your answer ONLY on the context blocks provided below.
 2. If the context does not contain enough information to answer the question, state: "I cannot answer this based on the provided documents." Do not invent facts.
-3. Reference sources using [Chunk X] notation when making specific claims.
+3. Reference sources using [Chunk X] notation when making specific claims. Cite only chunk numbers that appear below.
 4. Keep answers concise, direct, and professionally structured.
 
 ### Provided Context:
@@ -46,8 +46,10 @@ class RAGService:
         context_blocks = []
 
         for idx, (chunk, _score) in enumerate(retrieved_chunks, start=1):
+            page = f" | Page {chunk.page_number}" if chunk.page_number else ""
             block = (
-                f"[Chunk {idx} | Document ID: {chunk.document_id} | Index: {chunk.chunk_index}]\n"
+                f"[Chunk {idx}{page} | Document ID: {chunk.document_id} "
+                f"| Index: {chunk.chunk_index}]\n"
                 f"{chunk.content.strip()}"
             )
             context_blocks.append(block)

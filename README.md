@@ -36,7 +36,7 @@ Built as an end-to-end systems project: async API design, background job process
 - Async pipeline (Celery): extract text → chunk → embed → store, so uploads return immediately instead of blocking on LLM calls
 - **Content-based deduplication** — SHA-256 hash of the file bytes, unique per tenant; re-uploading identical content reuses the existing document and does zero extra embedding work, with a race-safe insert path for concurrent duplicate uploads
 - **Hybrid search**: dense vector similarity (pgvector cosine distance) fused with sparse full-text search (Postgres `tsvector`/`websearch_to_tsquery`) via Reciprocal Rank Fusion (rank fusion with equal weights, not a reranking model)
-- Grounded chat: multi-turn sessions with persisted history, or one-shot RAG queries, both with cited source chunks
+- Grounded chat: multi-turn sessions with persisted history, or one-shot RAG queries, with citations that carry the PDF page (or Markdown heading) and a supporting quote. Citations of chunks that were not retrieved are removed, or flagged in streamed answers
 - Token-by-token SSE streaming for RAG responses
 
 **LLM Resilience**
@@ -263,6 +263,7 @@ Deliberate simplifications, kept to make the project easy to follow:
 - **One workspace per user.** Emails are unique system-wide and a user belongs to exactly one tenant; there is no workspace switcher or multi-membership.
 - **Invites are bearer links.** Anyone holding the link can accept it until it expires (72 hours); there is no email delivery, and no revoke/resend yet. Invites are for the `member` role only in the UI.
 - **Tokens live in `localStorage`** (sent as `Authorization: Bearer`), which is exposed to XSS; refresh tokens rotate on every use but there is no reuse detection.
+- **Citation checks cover the source, not the claim.** They confirm that a cited chunk was retrieved and show its sentence with the most words in common with the claim; they do not prove that the sentence supports it. Chunks never span PDF pages, so a sentence that crosses a page break is split. Documents uploaded before page numbers were stored have none, and re-uploading the same file does not add them, because it is recognised as a duplicate.
 - **Keyword search only matches chunks containing every meaningful word of the question.** Full questions rarely match (keyword-only Recall@5 is 0.09), so it mostly helps with short, exact queries such as error codes. Matching any word instead was tested and rejected: it raised keyword-only Recall@5 to 0.93, but its weaker matches pushed correct vector results down, and fused MRR fell from 0.856 to 0.836 at best, whatever the fusion weight ([results](evals/results/keyword-or-experiment.txt)).
 - **Keyword search time grows with the tenant's size, because row-level security rules out the GIN index.** Postgres won't run the full-text operator `@@` before the security check, since it isn't marked leakproof, so it filters the tenant's own chunks instead. The same query takes 0.3 ms as a superuser. Overriding that needs superuser rights and weakens the isolation guarantee; partitioning large tenants would be the next step.
 - **Docker Compose is a development setup** (the API runs with `--reload` and a bind mount); see Deployment for production notes.

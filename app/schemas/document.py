@@ -9,6 +9,8 @@ from app.models.document import DocumentStatus
 class DocumentChunkResponse(BaseModel):
     id: uuid.UUID
     chunk_index: int
+    page_number: int | None
+    section: str | None
     content: str
     created_at: datetime
 

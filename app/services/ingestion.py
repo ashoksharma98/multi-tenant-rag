@@ -1,6 +1,8 @@
 import hashlib
 import os
+import re
 import uuid
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, UploadFile, status
@@ -15,7 +17,7 @@ from app.core.tokens import count_text_tokens
 from app.models.document import Document, DocumentChunk, DocumentStatus
 from app.services.chunking import RecursiveTokenChunker
 from app.services.embedding import BaseEmbeddingService
-from app.services.extractor import DocumentExtractor
+from app.services.extractor import DocumentExtractor, ExtractedPage
 
 # Canonical MIME type per accepted extension (see DocumentExtractor).
 ALLOWED_UPLOAD_TYPES: dict[str, str] = {
@@ -23,6 +25,16 @@ ALLOWED_UPLOAD_TYPES: dict[str, str] = {
     "txt": "text/plain",
     "md": "text/markdown",
 }
+
+
+@dataclass(frozen=True)
+class SourceChunk:
+    text: str
+    page_number: int | None
+    section: str | None
+
+
+_MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
 
 
 class DocumentProcessingError(Exception):
@@ -56,6 +68,27 @@ class DocumentIngestionService:
         filename-based) so a re-uploaded file is caught even if renamed, and
         two different files that happen to share a name are not conflated."""
         return hashlib.sha256(file_bytes).hexdigest()
+
+    def split_pages(self, pages: list[ExtractedPage], content_type: str) -> list[SourceChunk]:
+        """
+        Chunks each page on its own, so every chunk has exactly one page number.
+        The cost: a sentence that runs over a page break is split there.
+        """
+        chunks = []
+        for page in pages:
+            headings = (
+                [(m.start(), m[1][:255]) for m in _MARKDOWN_HEADING.finditer(page.text)]
+                if content_type == ALLOWED_UPLOAD_TYPES["md"]
+                else []
+            )
+            position = 0
+            for text in self.chunker.split_text(page.text):
+                # Chunks are in order but may overlap, so search on from the
+                # start of the previous one.
+                position = max(page.text.find(text, position), position)
+                section = next((h for at, h in reversed(headings) if at <= position), None)
+                chunks.append(SourceChunk(text, page.number, section))
+        return chunks
 
     async def _find_by_hash(self, tenant_id: uuid.UUID, content_hash: str) -> Document | None:
         stmt = select(Document).where(
@@ -270,14 +303,15 @@ class DocumentIngestionService:
 
         try:
             try:
-                raw_text = DocumentExtractor.extract_text(file_bytes, content_type)
+                pages = DocumentExtractor.extract_pages(file_bytes, content_type)
             except ValueError as e:
                 raise DocumentProcessingError(str(e)) from e
 
-            if not raw_text.strip():
+            if not any(page.text.strip() for page in pages):
                 raise DocumentProcessingError("Document contains no extractable text.")
 
-            text_chunks = self.chunker.split_text(raw_text)
+            source_chunks = self.split_pages(pages, content_type)
+            text_chunks = [chunk.text for chunk in source_chunks]
 
             if not text_chunks:
                 raise DocumentProcessingError("Failed to create text chunks from document.")
@@ -287,14 +321,14 @@ class DocumentIngestionService:
             chunk_objects = [
                 DocumentChunk(
                     chunk_index=idx,
-                    content=chunk_text,
+                    content=chunk.text,
+                    page_number=chunk.page_number,
+                    section=chunk.section,
                     embedding=vector,
                     document_id=doc.id,
                     tenant_id=tenant_id,
                 )
-                for idx, (chunk_text, vector) in enumerate(
-                    zip(text_chunks, embeddings, strict=True)
-                )
+                for idx, (chunk, vector) in enumerate(zip(source_chunks, embeddings, strict=True))
             ]
             self.db.add_all(chunk_objects)
 

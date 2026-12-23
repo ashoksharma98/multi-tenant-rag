@@ -8,13 +8,14 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import get_current_user
-from app.api.v1.common import chunks_to_results, sse_event
+from app.api.v1.common import chunks_to_results, citations_to_response, sse_event
 from app.core.rate_limit import ai_usage_rate_limit_dependencies
 from app.core.tokens import count_message_tokens, count_text_tokens
 from app.db.session import get_sessionmaker
 from app.db.tenant_context import tenant_info
 from app.models.user import User
 from app.schemas.rag import RAGQueryRequest, RAGQueryResponse
+from app.services.citations import resolve_citations
 from app.services.credits import CreditService, get_credit_service, require_credits
 from app.services.rag import RAGService, get_rag_service
 
@@ -44,8 +45,8 @@ async def rag_chat(
 ):
     """
     One-shot grounded Q&A over the tenant's documents. JSON by default; with
-    `stream=true` the response is an SSE stream of `sources`, `token`, `done`
-    (or `error`) events.
+    `stream=true` the response is an SSE stream of `sources`, `token`,
+    `citations`, `done` (or `error`) events.
     """
     tenant_id, user_id = user.tenant_id, user.id
     start = time.perf_counter()
@@ -65,8 +66,13 @@ async def rag_chat(
             chunks_retrieved=len(chunks),
             latency_ms=(time.perf_counter() - start) * 1000,
         )
+        cited = resolve_citations(answer, [chunk for chunk, _ in chunks])
         return RAGQueryResponse(
-            query=payload.query, answer=answer, sources=chunks_to_results(chunks)
+            query=payload.query,
+            answer=cited.text,
+            sources=chunks_to_results(chunks),
+            citations=citations_to_response(cited),
+            invalid_citations=cited.invalid_citations,
         )
 
     token_stream, chunks, messages = await rag.answer_query(
@@ -110,6 +116,16 @@ async def rag_chat(
                 async for token in token_stream:
                     parts.append(token)
                     yield sse_event("token", {"token": token})
+            # The text is already on screen, so bad citations are reported here
+            # for the client to flag rather than removed.
+            cited = resolve_citations("".join(parts), [chunk for chunk, _ in chunks])
+            yield sse_event(
+                "citations",
+                {
+                    "citations": [c.model_dump(mode="json") for c in citations_to_response(cited)],
+                    "invalid_citations": cited.invalid_citations,
+                },
+            )
             yield sse_event("done", {})
         except Exception:
             logger.exception("RAG stream failed mid-response")

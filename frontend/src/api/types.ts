@@ -77,6 +77,8 @@ export interface DocumentUploadResponse extends DocumentResponse {
 export interface DocumentChunkResponse {
   id: string;
   chunk_index: number;
+  page_number: number | null;
+  section: string | null;
   content: string;
   created_at: string;
 }
@@ -90,7 +92,25 @@ export interface SearchResultChunk {
   document_id: string;
   content: string;
   chunk_index: number;
+  page_number: number | null;
+  section: string | null;
   score: number;
+}
+
+/** A [Chunk N] reference in an answer, verified against the retrieved chunks. */
+export interface Citation {
+  number: number;
+  chunk_id: string;
+  document_id: string;
+  page_number: number | null;
+  section: string | null;
+  quote: string;
+}
+
+export interface CitationCheck {
+  citations: Citation[];
+  /** Cited chunk numbers that were never retrieved. */
+  invalid_citations: number[];
 }
 
 export interface SearchResponse {
@@ -99,7 +119,7 @@ export interface SearchResponse {
   results: SearchResultChunk[];
 }
 
-export interface RAGQueryResponse {
+export interface RAGQueryResponse extends CitationCheck {
   query: string;
   answer: string;
   sources: SearchResultChunk[];
@@ -126,7 +146,7 @@ export interface ChatSessionDetailResponse extends ChatSessionResponse {
   messages: ChatMessageResponse[];
 }
 
-export interface ChatMessageResultResponse {
+export interface ChatMessageResultResponse extends CitationCheck {
   session_id: string;
   user_message: string;
   assistant_response: string;

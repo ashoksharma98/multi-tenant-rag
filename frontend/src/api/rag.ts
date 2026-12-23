@@ -1,10 +1,11 @@
 import { API_PREFIX, extractMessage, refreshAccessToken } from "./client";
 import { useAuthStore } from "@/store/authStore";
-import type { ApiErrorBody, SearchResultChunk } from "./types";
+import type { ApiErrorBody, CitationCheck, SearchResultChunk } from "./types";
 
 export interface RagStreamHandlers {
   onSources?: (sources: SearchResultChunk[]) => void;
   onToken?: (token: string) => void;
+  onCitations?: (check: CitationCheck) => void;
   onDone?: () => void;
   onError?: (message: string) => void;
 }
@@ -22,6 +23,8 @@ function processEvent(raw: string, handlers: RagStreamHandlers) {
     handlers.onSources?.(JSON.parse(data) as SearchResultChunk[]);
   } else if (eventType === "token") {
     handlers.onToken?.((JSON.parse(data) as { token: string }).token);
+  } else if (eventType === "citations") {
+    handlers.onCitations?.(JSON.parse(data) as CitationCheck);
   } else if (eventType === "error") {
     handlers.onError?.((JSON.parse(data) as { detail?: string }).detail ?? "The response was interrupted.");
   }

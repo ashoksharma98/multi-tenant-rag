@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SendHorizontal } from "lucide-react";
 import { chatApi } from "@/api/chat";
 import { ApiError } from "@/api/client";
-import type { ChatSessionDetailResponse, SearchResultChunk } from "@/api/types";
+import type { ChatMessageResultResponse, ChatSessionDetailResponse } from "@/api/types";
 import { MessageBubble } from "@/components/chat/MessageBubble";
 import { SourceList } from "@/components/chat/SourceList";
 import { Alert } from "@/components/ui/Alert";
@@ -29,7 +29,7 @@ function SessionBody({ sessionId }: { sessionId: string }) {
   const [draft, setDraft] = useState("");
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   // History from the API doesn't carry sources, so keep the latest reply's here.
-  const [latestSources, setLatestSources] = useState<SearchResultChunk[]>([]);
+  const [latestResult, setLatestResult] = useState<ChatMessageResultResponse | null>(null);
 
   const queryKey = ["chat", "session", sessionId];
   const { data: session, isLoading, error } = useQuery({
@@ -42,7 +42,7 @@ function SessionBody({ sessionId }: { sessionId: string }) {
     mutationFn: (message: string) => chatApi.sendMessage(sessionId, message),
     onMutate: (message) => setPendingMessage(message),
     onSuccess: (result) => {
-      setLatestSources(result.sources);
+      setLatestResult(result);
       // Append locally so the new turn appears instantly with no refetch flicker.
       queryClient.setQueryData<ChatSessionDetailResponse>(queryKey, (old) => {
         if (!old) return old;
@@ -119,7 +119,7 @@ function SessionBody({ sessionId }: { sessionId: string }) {
             <MessageBubble role={m.role}>{m.content}</MessageBubble>
             {m.id === lastAssistantId && !send.isPending && (
               <div className="pl-11">
-                <SourceList sources={latestSources} />
+                <SourceList sources={latestResult?.sources ?? []} check={latestResult} />
               </div>
             )}
           </div>

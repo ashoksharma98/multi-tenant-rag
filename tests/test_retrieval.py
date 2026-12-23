@@ -128,8 +128,8 @@ async def test_rag_stream_emits_sources_tokens_done_and_is_charged(
     )
     frames = [f.split("\n") for f in response.text.strip().split("\n\n")]
     events = [f[0].removeprefix("event: ") for f in frames]
-    assert events == ["sources", *["token"] * len(llm.tokens), "done"]
-    streamed = [json.loads(f[1].removeprefix("data: ")) for f in frames[1:-1]]
+    assert events == ["sources", *["token"] * len(llm.tokens), "citations", "done"]
+    streamed = [json.loads(f[1].removeprefix("data: ")) for f in frames[1:-2]]
     assert "".join(t["token"] for t in streamed) == "".join(llm.tokens)
 
     charge = await db.execute(select(UsageLog).where(UsageLog.endpoint == "rag.chat.stream"))

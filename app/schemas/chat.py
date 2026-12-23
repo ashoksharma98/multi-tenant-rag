@@ -4,7 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from app.models.chat import MessageRole
-from app.schemas.search import SearchResultChunk
+from app.schemas.search import CitationResponse, SearchResultChunk
 
 
 class CreateSessionRequest(BaseModel):
@@ -46,3 +46,6 @@ class ChatMessageResultResponse(BaseModel):
     user_message: str
     assistant_response: str
     sources: list[SearchResultChunk]
+    citations: list[CitationResponse]
+    # Chunk numbers the model cited that were not retrieved; removed from the answer.
+    invalid_citations: list[int]

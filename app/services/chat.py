@@ -11,6 +11,7 @@ from app.api.dependencies import get_tenant_db
 from app.core.tokens import count_message_tokens, count_text_tokens
 from app.models.chat import ChatMessage, ChatSession, MessageRole
 from app.models.document import DocumentChunk
+from app.services.citations import CitedAnswer, resolve_citations, strip_citations
 from app.services.credits import CreditService
 from app.services.embedding import BaseEmbeddingService
 from app.services.llm import BaseLLMService
@@ -79,7 +80,7 @@ class ChatService:
         top_k: int,
         embedder: BaseEmbeddingService,
         llm: BaseLLMService,
-    ) -> tuple[str, list[tuple[DocumentChunk, float]]]:
+    ) -> tuple[CitedAnswer, list[tuple[DocumentChunk, float]]]:
         """
         Verifies the session, runs grounded RAG over the full conversation
         history, persists both the user and assistant messages, charges the
@@ -94,7 +95,8 @@ class ChatService:
         )
         msg_res = await self.db.execute(msg_query)
         chat_history = [
-            {"role": msg.role.value, "content": msg.content} for msg in msg_res.scalars().all()
+            {"role": msg.role.value, "content": strip_citations(msg.content)}
+            for msg in msg_res.scalars().all()
         ]
 
         rag_service = RAGService(db=self.db, embedding_service=embedder, llm_service=llm)
@@ -106,6 +108,7 @@ class ChatService:
             chat_history=chat_history,
         )
         latency_ms = (time.perf_counter() - start) * 1000
+        cited = resolve_citations(answer, [chunk for chunk, _ in chunks])
 
         self.db.add_all(
             [
@@ -119,7 +122,7 @@ class ChatService:
                     session_id=session_id,
                     tenant_id=tenant_id,
                     role=MessageRole.ASSISTANT,
-                    content=answer,
+                    content=cited.text,
                 ),
             ]
         )
@@ -137,7 +140,7 @@ class ChatService:
             latency_ms=latency_ms,
         )
 
-        return answer, chunks
+        return cited, chunks
 
 
 def get_chat_service(db: Annotated[AsyncSession, Depends(get_tenant_db)]) -> ChatService:

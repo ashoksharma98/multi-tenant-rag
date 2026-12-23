@@ -38,3 +38,10 @@ export function formatRelativeToNow(iso: string): string {
 
   return future ? `in ${text}` : `${text} ago`;
 }
+
+/** Where a chunk came from: "page 3", a quoted heading, or its position in the file. */
+export function formatLocation(chunk: { page_number: number | null; section: string | null; chunk_index?: number }): string {
+  if (chunk.page_number !== null) return `page ${chunk.page_number}`;
+  if (chunk.section !== null) return `"${chunk.section}"`;
+  return chunk.chunk_index === undefined ? "" : `segment ${chunk.chunk_index + 1}`;
+}

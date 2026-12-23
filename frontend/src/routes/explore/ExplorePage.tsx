@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search, Sparkles, Square } from "lucide-react";
 import { searchApi } from "@/api/search";
 import { streamRagChat } from "@/api/rag";
-import type { SearchResultChunk } from "@/api/types";
+import type { CitationCheck, SearchResultChunk } from "@/api/types";
 import { SourceList } from "@/components/chat/SourceList";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -12,6 +12,7 @@ import { Card, CardBody } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Select, Textarea } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
+import { formatLocation } from "@/lib/format";
 
 type Tab = "ask" | "search";
 
@@ -72,6 +73,7 @@ function AskPanel() {
   const [topK, setTopK] = useState(5);
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<SearchResultChunk[]>([]);
+  const [check, setCheck] = useState<CitationCheck | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
@@ -88,6 +90,7 @@ function AskPanel() {
     abortRef.current = controller;
     setAnswer("");
     setSources([]);
+    setCheck(null);
     setError(null);
     setAsked(true);
     setStreaming(true);
@@ -98,6 +101,7 @@ function AskPanel() {
       {
         onSources: setSources,
         onToken: (t) => setAnswer((prev) => prev + t),
+        onCitations: setCheck,
         onError: setError,
       },
       controller.signal
@@ -150,7 +154,7 @@ function AskPanel() {
               {answer || (streaming ? "Thinking…" : "")}
               {streaming && answer && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-slate-400 align-middle" />}
             </p>
-            {!streaming && <SourceList sources={sources} />}
+            {!streaming && <SourceList sources={sources} check={check} />}
           </CardBody>
         </Card>
       )}
@@ -219,7 +223,7 @@ function SearchPanel() {
                   <CardBody className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                       <span>
-                        #{i + 1} · segment {r.chunk_index + 1} ·{" "}
+                        #{i + 1} · {formatLocation(r)} ·{" "}
                         <Link to={`/documents/${r.document_id}`} className="text-brand-700 hover:underline">
                           View document
                         </Link>

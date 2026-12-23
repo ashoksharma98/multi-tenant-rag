@@ -60,12 +60,14 @@ def _sha256(value: Any) -> str:
 
 def load_dataset() -> Dataset:
     # The app's own extractor and default chunker settings, not a copy of them.
-    chunker = DocumentIngestionService(db=None).chunker  # type: ignore[arg-type]
+    service = DocumentIngestionService(db=None)  # type: ignore[arg-type]
+    chunker = service.chunker
     chunks = {}
     for path in sorted((ROOT / "corpus").glob("*.md")):
         # read_text() normalizes line endings, so hashes match on every OS.
         content = path.read_text(encoding="utf-8").encode()
-        chunks[path.name] = chunker.split_text(DocumentExtractor.extract_text(content, "md"))
+        pages = DocumentExtractor.extract_pages(content, "text/markdown")
+        chunks[path.name] = [c.text for c in service.split_pages(pages, "text/markdown")]
 
     raw = json.loads((ROOT / "questions.json").read_text(encoding="utf-8"))
     questions = [
