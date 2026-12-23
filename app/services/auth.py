@@ -5,7 +5,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import exists, select
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_tenant_db
@@ -19,11 +20,13 @@ from app.core.security import (
     verify_password,
 )
 from app.db.session import get_async_db
+from app.db.tenant_context import allow_email_lookup, allow_token_lookup, set_tenant
 from app.models.auth import RefreshToken, TenantInvite
+from app.models.credit import Plan
 from app.models.tenant import Tenant
 from app.models.user import User, UserRole
 from app.schemas.auth import AcceptInviteRequest, InviteCreateRequest, LoginRequest, SignupRequest
-from app.services.credits import CreditService
+from app.services.credits import CreditService, _DefaultPlanSnapshot
 
 
 def _slugify(value: str) -> str:
@@ -47,18 +50,38 @@ class AuthService:
         )
         raw_refresh, refresh_hash, refresh_expires_at = generate_refresh_token()
         self.db.add(
-            RefreshToken(user_id=user.id, token_hash=refresh_hash, expires_at=refresh_expires_at)
+            RefreshToken(
+                user_id=user.id,
+                tenant_id=user.tenant_id,
+                token_hash=refresh_hash,
+                expires_at=refresh_expires_at,
+            )
         )
         return access_token, access_expires_at, raw_refresh
 
-    async def _unique_slug(self, base_name: str) -> str:
-        base_slug = _slugify(base_name)
+    async def _insert_tenant(
+        self, name: str, plan: Plan | _DefaultPlanSnapshot, credit_service: CreditService
+    ) -> Tenant:
+        """
+        Inserts the tenant, retrying with a suffixed slug if it is taken. The
+        unique index decides: other tenants' slugs aren't visible under RLS,
+        and this is also safe against concurrent signups.
+        """
+        base_slug = _slugify(name)
         slug = base_slug
         for _ in range(5):
-            result = await self.db.execute(select(Tenant.id).where(Tenant.slug == slug))
-            if result.scalar_one_or_none() is None:
-                return slug
-            slug = f"{base_slug}-{secrets.token_hex(3)}"
+            tenant = Tenant(id=uuid.uuid4(), name=name, slug=slug)
+            credit_service.assign_plan(tenant, plan)  # plan_id must be set before the insert
+            await set_tenant(self.db, tenant.id)
+            try:
+                async with self.db.begin_nested():
+                    self.db.add(tenant)
+                    await self.db.flush()
+                return tenant
+            except IntegrityError as e:
+                if "ix_tenants_slug" not in str(e.orig):
+                    raise
+                slug = f"{base_slug}-{secrets.token_hex(3)}"
         raise HTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR, "Could not generate a unique tenant slug."
         )
@@ -66,6 +89,7 @@ class AuthService:
     async def signup(self, data: SignupRequest) -> tuple[User, Tenant, str, str, datetime]:
         """Creates a brand-new tenant and its first admin user."""
         email = data.email.lower()
+        await allow_email_lookup(self.db, [email])
         existing = await self.db.execute(select(User).where(User.email == email))
         if existing.scalar_one_or_none() is not None:
             raise HTTPException(
@@ -74,11 +98,7 @@ class AuthService:
 
         credit_service = CreditService(self.db)
         plan = await credit_service.get_default_plan()
-        slug = await self._unique_slug(data.tenant_name)
-        tenant = Tenant(id=uuid.uuid4(), name=data.tenant_name, slug=slug)
-        credit_service.assign_plan(tenant, plan)  # sets plan_id before the row is ever inserted
-        self.db.add(tenant)
-        await self.db.flush()
+        tenant = await self._insert_tenant(data.tenant_name, plan, credit_service)
 
         credit_service.record_initial_grant(tenant, plan)
         await self.db.flush()
@@ -102,6 +122,7 @@ class AuthService:
         return user, tenant, access_token, raw_refresh, access_expires_at
 
     async def login(self, data: LoginRequest) -> tuple[User, str, str, datetime]:
+        await allow_email_lookup(self.db, [data.email.lower()])
         result = await self.db.execute(select(User).where(User.email == data.email.lower()))
         user = result.scalar_one_or_none()
 
@@ -114,6 +135,7 @@ class AuthService:
         if not user.is_active:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been deactivated.")
 
+        await set_tenant(self.db, user.tenant_id)
         tenant = await self.db.get(Tenant, user.tenant_id)
         if not tenant or not tenant.is_active:
             raise HTTPException(
@@ -126,6 +148,7 @@ class AuthService:
 
     async def refresh(self, raw_refresh_token: str) -> tuple[User, str, str, datetime]:
         token_hash = hash_token(raw_refresh_token)
+        await allow_token_lookup(self.db, token_hash)
         result = await self.db.execute(
             select(RefreshToken).where(RefreshToken.token_hash == token_hash)
         )
@@ -135,6 +158,7 @@ class AuthService:
         if not stored or stored.revoked_at is not None or stored.expires_at < now:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token.")
 
+        await set_tenant(self.db, stored.tenant_id)
         user = await self.db.get(User, stored.user_id)
         if not user or not user.is_active:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token.")
@@ -147,11 +171,13 @@ class AuthService:
 
     async def logout(self, raw_refresh_token: str) -> None:
         token_hash = hash_token(raw_refresh_token)
+        await allow_token_lookup(self.db, token_hash)
         result = await self.db.execute(
             select(RefreshToken).where(RefreshToken.token_hash == token_hash)
         )
         stored = result.scalar_one_or_none()
         if stored and stored.revoked_at is None:
+            await set_tenant(self.db, stored.tenant_id)
             stored.revoked_at = datetime.now(UTC)
             await self.db.commit()
 
@@ -163,6 +189,7 @@ class AuthService:
         # Emails are unique system-wide and a user belongs to exactly one
         # tenant, so an invite for an already-registered email could never be
         # accepted. Reject it up front instead of creating a dead invite.
+        await allow_email_lookup(self.db, [email])
         existing_user = await self.db.execute(select(User.tenant_id).where(User.email == email))
         existing_tenant_id = existing_user.scalar_one_or_none()
         if existing_tenant_id is not None:
@@ -209,16 +236,24 @@ class AuthService:
         email has since signed up (anywhere) can never be accepted, so the
         caller can surface it as unavailable instead of "pending".
         """
-        registered = exists().where(User.email == TenantInvite.email)
         result = await self.db.execute(
-            select(TenantInvite, registered)
+            select(TenantInvite)
             .where(TenantInvite.tenant_id == tenant_id)
             .order_by(TenantInvite.created_at.desc())
         )
-        return [(invite, bool(is_registered)) for invite, is_registered in result.all()]
+        invites = result.scalars().all()
+        emails = {invite.email for invite in invites}
+        if not emails:
+            return []
+        # The account may be in another tenant, which RLS hides by default.
+        await allow_email_lookup(self.db, emails)
+        found = await self.db.execute(select(User.email).where(User.email.in_(emails)))
+        registered = set(found.scalars().all())
+        return [(invite, invite.email in registered) for invite in invites]
 
     async def accept_invite(self, data: AcceptInviteRequest) -> tuple[User, str, str, datetime]:
         token_hash = hash_token(data.invite_token)
+        await allow_token_lookup(self.db, token_hash)
         result = await self.db.execute(
             select(TenantInvite).where(TenantInvite.token_hash == token_hash)
         )
@@ -228,6 +263,8 @@ class AuthService:
         if not invite or invite.accepted_at is not None or invite.expires_at < now:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired invite token.")
 
+        await set_tenant(self.db, invite.tenant_id)
+        await allow_email_lookup(self.db, [invite.email])
         existing_user = await self.db.execute(select(User).where(User.email == invite.email))
         if existing_user.scalar_one_or_none() is not None:
             raise HTTPException(

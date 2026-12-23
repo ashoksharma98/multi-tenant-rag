@@ -28,7 +28,7 @@ Built as an end-to-end systems project: async API design, background job process
 - JWT access tokens + rotating, single-use refresh tokens (old token revoked the moment a new one is issued)
 - Role-based access control (`admin` / `member`) enforced server-side on every protected route
 - Admin-only teammate invites (token-based accept flow): an admin invites an email as a `member`, and the invite link is shown once for them to share (email delivery is not wired up). An email can belong to only one workspace, so inviting an address that is already registered is rejected up front, and an open invite whose email later signs up elsewhere is shown as "Unavailable - already registered"
-- Every row in the schema is tenant-scoped; every query is filtered by the tenant resolved from the caller's JWT, never from a client-supplied header
+- Two layers of tenant isolation: queries filter by the tenant from the caller's signed JWT (never a client-supplied header), and Postgres **row-level security** enforces the same rule underneath, so a forgotten filter returns nothing instead of another tenant's data
 
 **Document Ingestion & RAG**
 - Upload PDF / TXT / Markdown documents per tenant
@@ -167,6 +167,10 @@ docker run -d --name ai_engine_redis_dev -p 127.0.0.1:6379:6379 redis:7-alpine
 # Run migrations (also seeds the default "trial" credit plan)
 uv run alembic upgrade head
 
+# Let the restricted app role log in (once; see "Database roles" below), using the
+# password you set as POSTGRES_PASSWORD. Run it in psql as the owner role:
+#   ALTER ROLE ai_engine_app LOGIN PASSWORD '...';
+
 # Start the API
 uv run uvicorn app.main:app --reload --port 8000
 
@@ -177,6 +181,15 @@ uv run celery -A app.core.celery_app worker --loglevel=info --pool=solo
 > `--pool=solo` is required on Windows (Celery's default `prefork` pool doesn't work reliably there). On Linux/macOS, or inside the Docker image, drop the flag to get real worker concurrency.
 
 The API is now at `http://localhost:8000` — interactive docs at `/docs` (development only; disabled when `ENVIRONMENT` is not `development`), health check at `/health`.
+
+#### Database roles
+
+| Role | Setting | Used by | Why |
+|---|---|---|---|
+| Owner (e.g. `postgres`, `neondb_owner`) | `POSTGRES_MIGRATION_USER` | Alembic only | Creates tables, policies and grants |
+| `ai_engine_app` | `POSTGRES_USER` | API and Celery worker | Owns nothing and can't bypass row-level security |
+
+The split matters because Postgres silently skips row-level security for superusers and `BYPASSRLS` roles, which includes the default owner on most managed providers. The API checks its role at startup: it logs a warning in development and refuses to start in any other environment.
 
 ### 2. Frontend
 
@@ -233,6 +246,7 @@ Everything else (token lifetimes, rate limit thresholds, credit pricing, upload 
 A few decisions worth calling out, since they're the actual substance of this project rather than CRUD boilerplate:
 
 - **Deduplication is content-addressed, not filename-addressed.** A SHA-256 hash of the file bytes is unique per `(tenant_id, content_hash)`. Re-uploading the same file under a different name is still caught; two different files with the same name are not conflated. The insert path is race-safe: a `SELECT`-then-`INSERT` with an `IntegrityError` fallback handles two concurrent uploads of the same content without double-processing.
+- **Tenant isolation is enforced by the database.** Each transaction names its tenant with a transaction-local setting (`app/db/tenant_context.py`), re-applied automatically after every commit, so nothing leaks through the connection pool; with no tenant set, queries return zero rows. Login, refresh and invite acceptance happen before the tenant is known, so narrow read-only policies expose only the row matching that exact email or token hash. The cost is one extra round trip per transaction. `tests/test_rls.py` runs queries with the application filter left out to prove the policies hold.
 - **LLM failover never splices a stream.** For streaming responses, failover is only allowed to happen *before* the first token — once a provider starts streaming, that response completes with that provider or fails outright, rather than risking a reply that's half one model's output and half another's.
 - **The circuit breaker is centralized in Redis**, not in-process memory, so it's shared correctly across the API process and the Celery worker — a provider outage detected by one is immediately respected by the other.
 - **Middleware ordering is deliberate.** CORS is registered *after* the rate-limit middleware so it ends up outermost (Starlette wraps in reverse of registration order) — a CORS preflight has to be answered before it can be rate-limited, otherwise a throttled client sees an opaque CORS failure instead of a real `429`.
@@ -250,11 +264,11 @@ Deliberate simplifications, kept to make the project easy to follow:
 
 ## Testing
 
-The suite runs against a real Postgres (pgvector) and Redis in throwaway containers; only the paid embedding and LLM APIs are faked. It covers auth and refresh rotation, tenant isolation through the API, ingestion, credits, retrieval, and LLM failover.
+The suite runs against a real Postgres (pgvector) and Redis in throwaway containers; only the paid embedding and LLM APIs are faked. It covers auth and refresh rotation, tenant isolation (through the API and directly against the database), ingestion, credits, retrieval, and LLM failover.
 
 ```bash
 docker compose -f docker-compose.test.yml up -d --wait
-uv run pytest -n 4
+uv run pytest -n 2   # parallel workers; each needs roughly 200 MB of RAM
 ```
 
 Tests never read the database or API keys in your `.env`: they force their own local settings and refuse to run against a non-local Postgres.

@@ -15,7 +15,8 @@ from app.api.v1.endpoints.tenants import router as tenants_router
 from app.core.config import settings
 from app.core.rate_limit import enforce_rate_limit, get_client_ip
 from app.core.redis_client import dispose_redis, get_redis
-from app.db.session import dispose_engine
+from app.db.session import dispose_engine, get_sessionmaker
+from app.db.tenant_context import role_bypasses_rls
 
 # Paths exempt from the global baseline limiter: health checks and API docs
 # tooling shouldn't compete with real traffic for the same per-IP budget.
@@ -26,8 +27,24 @@ logger = logging.getLogger(__name__)
 _IS_DEV = settings.ENVIRONMENT.lower() == "development"
 
 
+async def _check_database_role() -> None:
+    """RLS is silently skipped for superuser/BYPASSRLS roles, so refuse to serve with one."""
+    async with get_sessionmaker()() as db:
+        if not await role_bypasses_rls(db):
+            return
+    message = (
+        "The database role bypasses row-level security, so tenant isolation relies on "
+        "application filters alone. Set POSTGRES_USER to the ai_engine_app role (see README)."
+    )
+    if _IS_DEV:
+        logger.warning(message)
+    else:
+        raise RuntimeError(message)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await _check_database_role()
     yield
     await dispose_engine()
     await dispose_redis()

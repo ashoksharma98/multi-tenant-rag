@@ -4,6 +4,7 @@ import uuid
 from app.api.dependencies import get_embedding_service
 from app.core.celery_app import celery_app
 from app.db.session import create_scoped_sessionmaker
+from app.db.tenant_context import tenant_info
 from app.services.credits import CreditService
 from app.services.ingestion import DocumentIngestionService, DocumentProcessingError
 
@@ -20,7 +21,7 @@ async def _async_process_document(
     engine, sessionmaker = create_scoped_sessionmaker()
 
     try:
-        async with sessionmaker() as db:
+        async with sessionmaker(info=tenant_info(tenant_id)) as db:
             embedder = get_embedding_service()
             ingestion_service = DocumentIngestionService(db, embedder)
 

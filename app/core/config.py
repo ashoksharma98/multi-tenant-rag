@@ -69,6 +69,12 @@ class Settings(BaseSettings):
     POSTGRES_PASSWORD: str = "postgres"
     POSTGRES_DB: str = "ai_engine_db"
 
+    # Owner role, used only by Alembic. POSTGRES_USER should be the restricted
+    # `ai_engine_app` role: row-level security doesn't bind superusers or
+    # BYPASSRLS roles. Unset = migrate as POSTGRES_USER.
+    POSTGRES_MIGRATION_USER: str | None = None
+    POSTGRES_MIGRATION_PASSWORD: str | None = None
+
     # Redis configuration
     REDIS_HOST: str = "127.0.0.1"
     REDIS_PORT: int = 6379
@@ -163,11 +169,21 @@ class Settings(BaseSettings):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def ASYNC_DATABASE_URI(self) -> str:
+        return self._database_uri(self.POSTGRES_USER, self.POSTGRES_PASSWORD)
+
+    @property
+    def MIGRATION_DATABASE_URI(self) -> str:
+        return self._database_uri(
+            self.POSTGRES_MIGRATION_USER or self.POSTGRES_USER,
+            self.POSTGRES_MIGRATION_PASSWORD or self.POSTGRES_PASSWORD,
+        )
+
+    def _database_uri(self, username: str, password: str) -> str:
         return str(
             MultiHostUrl.build(
                 scheme="postgresql+asyncpg",
-                username=self.POSTGRES_USER,
-                password=self.POSTGRES_PASSWORD,
+                username=username,
+                password=password,
                 host=self.POSTGRES_SERVER,
                 port=self.POSTGRES_PORT,
                 path=self.POSTGRES_DB,

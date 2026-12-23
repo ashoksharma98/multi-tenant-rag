@@ -6,11 +6,10 @@ from httpx import AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.session import get_sessionmaker
 from app.models.credit import CreditTransaction
 from app.models.tenant import Tenant
 from app.services.credits import CreditService
-from tests.conftest import Account
+from tests.conftest import Account, tenant_session
 
 
 @pytest.mark.parametrize(
@@ -22,7 +21,7 @@ def test_cost_rounds_up_with_a_minimum(tokens: tuple[int, int, int], expected: i
 
 
 async def _charge(account: Account) -> None:
-    async with get_sessionmaker()() as session:
+    async with tenant_session(account.tenant_id) as session:
         await CreditService(session).charge(
             tenant_id=account.tenant_id,
             user_id=account.user_id,

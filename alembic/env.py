@@ -25,7 +25,8 @@ if config.config_file_name is not None:
 # target_metadata = mymodel.Base.metadata
 target_metadata = Base.metadata
 
-config.set_main_option("sqlalchemy.url", settings.ASYNC_DATABASE_URI)
+# % is ConfigParser interpolation syntax, and passwords may contain %-escapes.
+config.set_main_option("sqlalchemy.url", settings.MIGRATION_DATABASE_URI.replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

@@ -12,6 +12,7 @@ from app.api.v1.common import chunks_to_results, sse_event
 from app.core.rate_limit import ai_usage_rate_limit_dependencies
 from app.core.tokens import count_message_tokens, count_text_tokens
 from app.db.session import get_sessionmaker
+from app.db.tenant_context import tenant_info
 from app.models.user import User
 from app.schemas.rag import RAGQueryRequest, RAGQueryResponse
 from app.services.credits import CreditService, get_credit_service, require_credits
@@ -84,7 +85,7 @@ async def rag_chat(
         # The request-scoped session is not safe to use once the response has
         # started streaming, so the debit runs on its own short-lived session.
         try:
-            async with get_sessionmaker()() as db:
+            async with get_sessionmaker()(info=tenant_info(tenant_id)) as db:
                 await CreditService(db).charge(
                     tenant_id=tenant_id,
                     user_id=user_id,

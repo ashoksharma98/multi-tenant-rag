@@ -24,8 +24,12 @@ os.environ.update(
     SECRET_KEY="test-only-signing-key-0123456789-abcdefghij",
     POSTGRES_SERVER=os.environ.get("TEST_POSTGRES_HOST", "127.0.0.1"),
     POSTGRES_PORT=os.environ.get("TEST_POSTGRES_PORT", "55432"),
-    POSTGRES_USER="postgres",
-    POSTGRES_PASSWORD="postgres",
+    # The app connects as the restricted role, exactly as in production; only
+    # migrations and test setup use the superuser.
+    POSTGRES_USER="ai_engine_app",
+    POSTGRES_PASSWORD="app-test-password",
+    POSTGRES_MIGRATION_USER="postgres",
+    POSTGRES_MIGRATION_PASSWORD="postgres",
     POSTGRES_DB=f"ai_engine_test_{_WORKER}",
     REDIS_HOST=os.environ.get("TEST_REDIS_HOST", "127.0.0.1"),
     REDIS_PORT=os.environ.get("TEST_REDIS_PORT", "56379"),
@@ -47,7 +51,11 @@ import pytest_asyncio  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
-from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
+from sqlalchemy.ext.asyncio import (  # noqa: E402
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 import app.core.security as security  # noqa: E402
 from alembic import command  # noqa: E402
@@ -55,6 +63,7 @@ from app.api.dependencies import get_embedding_service, get_llm_service  # noqa:
 from app.core.config import settings  # noqa: E402
 from app.core.redis_client import dispose_redis, get_redis  # noqa: E402
 from app.db.session import dispose_engine, get_sessionmaker  # noqa: E402
+from app.db.tenant_context import tenant_info  # noqa: E402
 from app.main import app as fastapi_app  # noqa: E402
 from app.tasks import ingestion as ingestion_task  # noqa: E402
 from tests.fakes import FakeEmbeddingService, FakeLLMService  # noqa: E402
@@ -70,11 +79,16 @@ async def _recreate_database() -> None:
     conn = await asyncpg.connect(
         host=settings.POSTGRES_SERVER,
         port=settings.POSTGRES_PORT,
-        user=settings.POSTGRES_USER,
-        password=settings.POSTGRES_PASSWORD,
+        user=settings.POSTGRES_MIGRATION_USER,
+        password=settings.POSTGRES_MIGRATION_PASSWORD,
         database=_ADMIN_DB,
     )
     try:
+        # Roles are shared by every worker's database: take turns.
+        await conn.execute("SELECT pg_advisory_lock(1)")
+        role = settings.POSTGRES_USER
+        if not await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role):
+            await conn.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{settings.POSTGRES_PASSWORD}'")
         await conn.execute(f'DROP DATABASE IF EXISTS "{settings.POSTGRES_DB}" WITH (FORCE)')
         await conn.execute(f'CREATE DATABASE "{settings.POSTGRES_DB}"')
     finally:
@@ -94,15 +108,20 @@ def migrated_database() -> None:
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
-async def _connections(migrated_database: None) -> AsyncIterator[None]:
-    yield
+async def admin_sessions(
+    migrated_database: None,
+) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Superuser sessions: they bypass RLS, so tests can set up and inspect any tenant."""
+    engine = create_async_engine(settings.MIGRATION_DATABASE_URI)
+    yield async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    await engine.dispose()
     await dispose_engine()
     await dispose_redis()
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def clean_state(_connections: None) -> None:
-    async with get_sessionmaker()() as session:
+async def clean_state(admin_sessions: async_sessionmaker[AsyncSession]) -> None:
+    async with admin_sessions() as session:
         # Cascades to every tenant-owned table; the seeded plan is kept.
         await session.execute(text("TRUNCATE tenants CASCADE"))
         await session.commit()
@@ -110,9 +129,17 @@ async def clean_state(_connections: None) -> None:
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def db(clean_state: None) -> AsyncIterator[AsyncSession]:
-    async with get_sessionmaker()() as session:
+async def db(
+    clean_state: None, admin_sessions: async_sessionmaker[AsyncSession]
+) -> AsyncIterator[AsyncSession]:
+    """Inspects every tenant's rows. To act as the app does, use tenant_session()."""
+    async with admin_sessions() as session:
         yield session
+
+
+def tenant_session(tenant_id: uuid.UUID) -> AsyncSession:
+    """A session with the app's own role, scoped to one tenant."""
+    return get_sessionmaker()(info=tenant_info(tenant_id))
 
 
 @pytest.fixture

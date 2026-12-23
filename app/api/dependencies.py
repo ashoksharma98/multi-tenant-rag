@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.core.redis_client import get_redis
 from app.core.security import decode_access_token
 from app.db.session import get_async_db
+from app.db.tenant_context import set_tenant
 from app.models.tenant import Tenant
 from app.models.user import User, UserRole
 from app.services.embedding import AzureEmbeddingService, BaseEmbeddingService
@@ -99,6 +100,10 @@ async def _load_auth_context(
     request, so no matter how many of those three an endpoint declares, this
     query runs exactly once.
     """
+    # From the signed JWT, never from client input. Every later query on this
+    # request's session is confined to this tenant by row-level security.
+    await set_tenant(db, token.tenant_id)
+
     query = (
         select(User, Tenant)
         .join(Tenant, Tenant.id == User.tenant_id)
@@ -180,8 +185,8 @@ async def get_tenant_db(
 ) -> AsyncGenerator[AsyncSession, None]:
     """
     Database dependency for tenant-scoped routes. Tenant existence/active
-    status is already verified by `_load_auth_context`; this just yields the
-    session once that's satisfied.
+    status is already verified by `_load_auth_context`, which also scoped this
+    same (per-request cached) session to the tenant for row-level security.
     """
     yield db
 

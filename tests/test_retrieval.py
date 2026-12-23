@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.analytics import UsageLog
 from app.services.retrieval import HybridSearchService
-from tests.conftest import Account, Ingest
+from tests.conftest import Account, Ingest, tenant_session
 from tests.fakes import FakeEmbeddingService, FakeLLMService
 
 
@@ -22,12 +22,13 @@ async def test_search_ranks_the_matching_document_first(
 
 
 async def test_keyword_search_matches_word_stems(
-    db: AsyncSession, tenant_a: Account, ingest: Ingest, embedder: FakeEmbeddingService
+    tenant_a: Account, ingest: Ingest, embedder: FakeEmbeddingService
 ) -> None:
     await ingest(tenant_a, "The contract was terminated early.")
-    service = HybridSearchService(db, embedder)
-    for query, hits in (("termination", 1), ("zebra", 0)):
-        assert len(await service._keyword_search(query, tenant_a.tenant_id, 5)) == hits
+    async with tenant_session(tenant_a.tenant_id) as session:
+        service = HybridSearchService(session, embedder)
+        for query, hits in (("termination", 1), ("zebra", 0)):
+            assert len(await service._keyword_search(query, tenant_a.tenant_id, 5)) == hits
 
 
 async def test_rag_answer_sends_context_to_the_model_and_returns_sources(
