@@ -33,6 +33,23 @@ async def test_keyword_search_matches_word_stems(
             assert len(await service._keyword_search(query, tenant_a.tenant_id, 5)) == hits
 
 
+async def test_keyword_search_accepts_any_characters(
+    tenant_a: Account, embedder: FakeEmbeddingService
+) -> None:
+    async with tenant_session(tenant_a.tenant_id) as session:
+        service = HybridSearchService(session, embedder)
+        for query in (
+            "a & | ! b",
+            "((",
+            "refund:*",
+            "x <-> y",
+            "it's \\ \"open",
+            "the of",
+            "'; --",
+        ):
+            assert await service._keyword_search(query, tenant_a.tenant_id, 5) == []
+
+
 def test_keyword_search_uses_the_stored_vector() -> None:
     """to_tsvector() in the query re-parses every chunk: about 50x slower on 40,000."""
     sql = str(HybridSearchService._keyword_statement("q", uuid.uuid4(), 5).compile())

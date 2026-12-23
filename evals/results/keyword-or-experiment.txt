@@ -1,0 +1,57 @@
+50 questions
+
+Keyword search alone
+                                 R@1     R@3     R@5    R@10     MRR
+all words                      0.090   0.090   0.090   0.090   0.100
+any word, ts_rank              0.600   0.810   0.930   0.970   0.750
+any word, ts_rank_cd           0.500   0.780   0.910   0.950   0.679
+
+Fused with vector search, by keyword weight
+                                 R@1     R@3     R@5    R@10     MRR
+all words, 0.1                 0.720   0.940   0.980   1.000   0.856
+all words, 0.2                 0.720   0.940   0.980   1.000   0.856
+all words, 0.3                 0.720   0.940   0.980   1.000   0.856
+all words, 0.4                 0.720   0.940   0.980   1.000   0.856
+all words, 0.5                 0.720   0.940   0.980   1.000   0.856
+all words, 0.7                 0.720   0.940   0.980   1.000   0.856
+all words, 1.0                 0.720   0.940   0.980   1.000   0.856
+any word, ts_rank, 0.1         0.660   0.940   0.980   1.000   0.816
+any word, ts_rank, 0.2         0.680   0.940   1.000   1.000   0.831
+any word, ts_rank, 0.3         0.680   0.940   0.980   1.000   0.829
+any word, ts_rank, 0.4         0.680   0.940   0.980   1.000   0.826
+any word, ts_rank, 0.5         0.680   0.930   0.980   1.000   0.829
+any word, ts_rank, 0.7         0.700   0.910   0.980   1.000   0.834
+any word, ts_rank, 1.0         0.700   0.910   0.980   1.000   0.836
+any word, ts_rank_cd, 0.1      0.640   0.940   1.000   1.000   0.806
+any word, ts_rank_cd, 0.2      0.660   0.940   1.000   1.000   0.816
+any word, ts_rank_cd, 0.3      0.700   0.920   0.980   1.000   0.831
+any word, ts_rank_cd, 0.4      0.700   0.900   0.980   1.000   0.829
+any word, ts_rank_cd, 0.5      0.700   0.890   0.980   1.000   0.829
+any word, ts_rank_cd, 0.7      0.660   0.890   0.980   1.000   0.809
+any word, ts_rank_cd, 1.0      0.660   0.890   0.960   1.000   0.811
+
+Against the current behaviour (all words, weight 1)
+any word, ts_rank: held-out MRR change -0.034, better in 11% of 500 random splits
+  rank of the first correct chunk, at its best weight (1.0):
+    worse  sabbatical          1 -> 4
+    better webhook-verify      3 -> 1
+    worse  pension             1 -> 6
+    better parents-norway      3 -> 2
+    better meals-2026          2 -> 1
+    worse  tw200-frozen        2 -> 3
+    better tw150-memory        4 -> 3
+    worse  e412                1 -> 2
+    worse  intl-claim          2 -> 3
+    better chilled-cancel      6 -> 5
+any word, ts_rank_cd: held-out MRR change -0.042, better in 14% of 500 random splits
+  rank of the first correct chunk, at its best weight (0.3):
+    worse  sabbatical          1 -> 3
+    worse  e417                1 -> 3
+    better webhook-verify      3 -> 1
+    worse  pension             1 -> 6
+    better sick-note-poland    2 -> 1
+    better meals-2026          2 -> 1
+    better tw150-frozen        5 -> 4
+    worse  tw200-frozen        2 -> 3
+    worse  e412                1 -> 3
+    better chilled-cancel      6 -> 5

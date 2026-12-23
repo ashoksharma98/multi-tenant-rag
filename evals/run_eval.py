@@ -39,7 +39,7 @@ from evals.dataset import (  # noqa: E402
     load_embeddings,
     load_manifest,
 )
-from evals.metrics import KS, Hit, regressions, summarize  # noqa: E402
+from evals.metrics import KS, Hit, reciprocal_rank, regressions, summarize  # noqa: E402
 
 RESULTS = ROOT / "results"
 BASELINE = RESULTS / "baseline.json"
@@ -114,7 +114,15 @@ async def evaluate(dataset: Dataset, embeddings: FrozenEmbeddings) -> dict[str, 
         "embedding_model": manifest["model"],
         "chunking": dataset.chunking,
         "metrics": {mode: summarize(answerable, hits) for mode, hits in ranked.items()},
-        # Which questions fail, so a changed number can be explained.
+        # Per question, so a changed number can be explained: the rank of the
+        # first correct chunk (0 = not in the top 10).
+        "ranks": {
+            q.id: {
+                mode: round(1 / rr) if (rr := reciprocal_rank(q, hits[i])) else 0
+                for mode, hits in ranked.items()
+            }
+            for i, q in enumerate(answerable)
+        },
         "missed_at_5": {
             mode: [
                 q.id
@@ -149,6 +157,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="fail on a regression; write nothing")
     mode.add_argument("--save-baseline", action="store_true", help="also update the README table")
+    mode.add_argument("--save-as", metavar="NAME", help="save to results/NAME.json instead")
     args = parser.parse_args()
 
     dataset = load_dataset()
@@ -170,7 +179,8 @@ def main() -> int:
         return 1 if failures else 0
 
     RESULTS.mkdir(exist_ok=True)
-    path = BASELINE if args.save_baseline else RESULTS / f"eval-{date.today()}.json"
+    name = args.save_as or f"eval-{date.today()}"
+    path = BASELINE if args.save_baseline else RESULTS / f"{name}.json"
     path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"Saved {path}")
     if args.save_baseline:
