@@ -128,7 +128,7 @@ async def test_answer_returns_page_quote_and_drops_invented_citation(
         "Refunds are issued within thirty days.",
     )
     assert citation["chunk_id"] == body["sources"][0]["chunk_id"]
-    assert "[Chunk 1 | Page 2 |" in llm.calls[0][0]["content"]
+    assert "[Chunk 1 | Page 2]" in llm.calls[0][-1]["content"]
 
     stream = await client.post(
         "/rag/chat", headers=tenant_a.headers, json={**question, "stream": True}

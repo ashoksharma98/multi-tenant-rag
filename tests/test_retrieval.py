@@ -114,7 +114,7 @@ async def test_rag_answer_sends_context_to_the_model_and_returns_sources(
     )
     assert response.status_code == 200
     assert response.json()["sources"][0]["document_id"] == doc_id
-    assert "thirty days" in llm.calls[0][0]["content"]
+    assert "thirty days" in llm.calls[0][-1]["content"]
 
 
 async def test_rag_stream_emits_sources_tokens_done_and_is_charged(
