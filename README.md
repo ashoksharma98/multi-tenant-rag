@@ -1,5 +1,7 @@
 # Multi-Tenant Enterprise AI Engine
 
+[![CI](https://github.com/ashoksharma98/multi-tenant-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/ashoksharma98/multi-tenant-rag/actions/workflows/ci.yml)
+
 A production-grade, multi-tenant **Retrieval-Augmented Generation (RAG) platform**: tenants upload documents, which are parsed, chunked, embedded, and made searchable; users then chat with an LLM that answers grounded in their own tenant's documents — with no cross-tenant data leakage, automatic LLM provider failover, usage-based credit billing, and a full React frontend on top.
 
 Built as an end-to-end systems project: async API design, background job processing, vector + full-text hybrid search, multi-provider LLM resilience, and a typed frontend consuming all of it — not a notebook or a single-file demo.
@@ -248,7 +250,16 @@ Deliberate simplifications, kept to make the project easy to follow:
 
 ## Testing
 
-The core flows (auth, document dedup, LLM failover + circuit breaker behavior, hybrid search, streaming RAG, full frontend-to-backend integration) were verified with scripted end-to-end tests against a live stack during development. A committed `pytest` suite is not yet part of this repo; `pytest` and `pytest-asyncio` are included as dev dependencies for adding one.
+The suite runs against a real Postgres (pgvector) and Redis in throwaway containers; only the paid embedding and LLM APIs are faked. It covers auth and refresh rotation, tenant isolation through the API, ingestion, credits, retrieval, and LLM failover.
+
+```bash
+docker compose -f docker-compose.test.yml up -d --wait
+uv run pytest -n 4
+```
+
+Tests never read the database or API keys in your `.env`: they force their own local settings and refuse to run against a non-local Postgres.
+
+CI (`.github/workflows/ci.yml`) runs `ruff check`, `ruff format --check`, `mypy`, and `pytest` with coverage on every push and pull request.
 
 ## Deployment
 

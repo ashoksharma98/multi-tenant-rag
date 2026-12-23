@@ -38,9 +38,45 @@ dev = [
     "mypy>=2.3.1",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.16.5",
 ]
 
 [tool.uv]
 # Copy instead of hardlink: hardlinks from the uv cache fail on OneDrive/cloud-synced folders (os error 396).
 link-mode = "copy"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Applied migrations are history: never rewritten by tooling.
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = [
+    "E501", # line length is the formatter's job; long strings are fine
+    "UP042", # StrEnum changes __str__, which is a behaviour change, not a style fix
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+# One loop for everything: the app's pooled DB/Redis connections are bound to it.
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+
+[tool.mypy]
+python_version = "3.12"
+files = ["app", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "asyncpg.*"] # no type stubs published
+ignore_missing_imports = true
+
+[tool.coverage.run]
+source = ["app"]
+# Python 3.12's sys.monitoring. The default tracer made app imports several times
+# slower, and it misses lines run inside SQLAlchemy's greenlets.
+core = "sysmon"
