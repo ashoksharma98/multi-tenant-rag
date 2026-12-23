@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
@@ -90,15 +89,15 @@ def create_scoped_sessionmaker() -> tuple[AsyncEngine, async_sessionmaker[AsyncS
 
     Pooled connections are bound to the event loop that created them, so a
     long-lived pooled engine cannot safely be reused across separate
-    `asyncio.run()` calls (each gets a fresh loop). Uses NullPool so no
-    connection outlives the single `async with` block it's used in.
+    `asyncio.run()` calls (each gets a fresh loop). Within one run the pool
+    does keep its connection, which saves a login per transaction.
 
     Caller owns the engine and MUST call `await engine.dispose()` when done.
     """
     engine = create_async_engine(
         settings.ASYNC_DATABASE_URI,
         echo=settings.ENVIRONMENT == "development",
-        poolclass=NullPool,
+        pool_size=1,
         connect_args=_ssl_connect_args(),
     )
     sessionmaker = async_sessionmaker(

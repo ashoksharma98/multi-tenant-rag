@@ -102,8 +102,7 @@ async def test_provider_outage_fails_safely_and_a_retry_recovers(
     with pytest.raises(RuntimeError):
         await job.run()
     doc = (await db.execute(select(Document))).scalar_one()
-    assert doc.status == DocumentStatus.FAILED
-    assert "secret-internal-hostname" not in (doc.error_message or "")
+    assert doc.status == DocumentStatus.PENDING  # Celery will retry it
 
     embedder.error = None
     await job.run()

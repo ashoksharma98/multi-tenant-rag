@@ -10,6 +10,7 @@ never see each other's rows.
 """
 
 import os
+import tempfile
 
 from tests.local_db import create_migrated_database, use_local_database
 
@@ -18,8 +19,10 @@ _WORKER = os.environ.get("PYTEST_XDIST_WORKER", "gw0")
 # Set BEFORE any `app` import. Empty values would be ignored
 # (env_ignore_empty) and fall back to .env, hence the explicit dummies.
 use_local_database(f"ai_engine_test_{_WORKER}")
+_STORAGE = tempfile.TemporaryDirectory(prefix="ai-engine-test-")  # removed on exit
 os.environ.update(
     REDIS_HOST="127.0.0.1",
+    STORAGE_DIR=_STORAGE.name,
     REDIS_PORT=os.environ.get("TEST_REDIS_PORT", "56379"),
     REDIS_DB="0",
     REDIS_RATE_LIMIT_DB=str(1 + int(_WORKER.removeprefix("gw"))),
@@ -118,8 +121,6 @@ class QueuedTask:
             document_id=uuid.UUID(self.kwargs["document_id_str"]),
             tenant_id=uuid.UUID(self.kwargs["tenant_id_str"]),
             user_id=uuid.UUID(self.kwargs["user_id_str"]),
-            file_bytes=bytes.fromhex(self.kwargs["file_bytes_hex"]),
-            content_type=self.kwargs["content_type"],
         )
 
 

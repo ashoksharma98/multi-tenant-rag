@@ -23,9 +23,9 @@ from app.models.auth import TenantInvite
 from app.models.chat import ChatMessage, ChatSession, MessageRole
 from app.models.document import Document, DocumentChunk
 from app.models.user import User
-from app.services.ingestion import DocumentProcessingError
+from app.services.ingestion import DocumentIngestionService
 from tests.conftest import PASSWORD, Account, QueuedTask, tenant_session
-from tests.fakes import embed
+from tests.fakes import FakeEmbeddingService, embed
 
 TENANT_TABLES = [
     "tenants",
@@ -230,14 +230,23 @@ async def test_task_for_one_tenant_cannot_touch_anothers_document(
     tenant_a: Account,
     tenant_b: Account,
     task_queue: list[QueuedTask],
+    embedder: FakeEmbeddingService,
 ) -> None:
     await client.post(
         "/documents/upload", headers=tenant_b.headers, files={"file": ("b.txt", b"b's text")}
     )
     job = task_queue.pop()
     job.kwargs["tenant_id_str"] = str(tenant_a.tenant_id)
-    with pytest.raises(DocumentProcessingError):
-        await job.run()
+    await job.run()  # to tenant A the document doesn't exist, as if deleted
+
+    # Even as a superuser, whom row-level security doesn't bind, the service
+    # checks the tenant itself.
+    document_id = uuid.UUID(job.kwargs["document_id_str"])
+    await DocumentIngestionService(db, embedder).process_document(
+        document_id, tenant_a.tenant_id, tenant_a.user_id
+    )
+
+    assert embedder.calls == 0
     assert (await db.execute(select(Document.status))).scalar_one() == "pending"
     assert (await db.execute(select(func.count()).select_from(DocumentChunk))).scalar_one() == 0
 

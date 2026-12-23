@@ -24,6 +24,9 @@ frontend/dist
 frontend/.env.local
 frontend/*.tsbuildinfo
 
+# Uploaded files (STORAGE_DIR)
+/storage/
+
 # Tooling caches
 .mypy_cache/
 .pytest_cache/

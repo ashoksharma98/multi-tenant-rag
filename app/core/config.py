@@ -137,8 +137,8 @@ class Settings(BaseSettings):
     CREDIT_COST_PER_1K_EMBEDDING_TOKENS: float = 0.1
     CREDIT_MIN_CHARGE_PER_REQUEST: int = 1
 
-    # Uploads go through the Celery broker (Redis) as hex-encoded task args
-    # (2x the raw size), so this also bounds broker memory, not just request size.
+    # Where uploaded files are kept. The API and the worker must share it.
+    STORAGE_DIR: str = "storage"
     MAX_UPLOAD_SIZE_BYTES: int = 10 * 1024 * 1024
 
     # Azure OpenAI parameters

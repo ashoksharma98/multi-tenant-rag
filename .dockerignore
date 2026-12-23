@@ -4,6 +4,8 @@
 **/*.pyd
 .venv
 .git
+storage
+**/docs
 .env
 .env.*
 !.env.example

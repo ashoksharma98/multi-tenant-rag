@@ -4,6 +4,10 @@ from openai import AsyncAzureOpenAI
 
 from app.core.config import settings
 
+# Azure limits one request to 2,048 texts and 300,000 tokens. A 500-character
+# chunk stays under 1,000 tokens even in token-heavy scripts.
+_MAX_BATCH = 256
+
 
 class BaseEmbeddingService(ABC):
     """Abstract interface for all vector embedding providers."""
@@ -37,12 +41,14 @@ class AzureEmbeddingService(BaseEmbeddingService):
 
         cleaned_texts = [text.replace("\n", " ") for text in texts]
 
-        response = await self.client.embeddings.create(
-            input=cleaned_texts,
-            model=self.deployment_name,
-        )
-
-        return [data.embedding for data in response.data]
+        vectors: list[list[float]] = []
+        for start in range(0, len(cleaned_texts), _MAX_BATCH):
+            response = await self.client.embeddings.create(
+                input=cleaned_texts[start : start + _MAX_BATCH],
+                model=self.deployment_name,
+            )
+            vectors.extend(data.embedding for data in response.data)
+        return vectors
 
     async def generate_single_embedding(self, text: str) -> list[float]:
         """Generates a single dense vector embedding for query retrieval."""

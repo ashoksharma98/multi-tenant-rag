@@ -210,13 +210,45 @@ class CreditService:
         embedding_tokens: int,
         chunks_retrieved: int,
         latency_ms: float,
-    ) -> UsageLog:
+    ) -> None:
         """
         Debits the real cost of a completed request and records it. Runs
         AFTER the work is done since generation length is unknown up front --
         this can take the balance slightly negative, which simply blocks the
         *next* request until refill/upgrade (the standard postpaid-metering
         pattern every major LLM API uses).
+        """
+        await self.stage_charge(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            endpoint=endpoint,
+            query_text=query_text,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            embedding_tokens=embedding_tokens,
+            chunks_retrieved=chunks_retrieved,
+            latency_ms=latency_ms,
+        )
+        await self.db.commit()
+
+    async def stage_charge(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID | None,
+        endpoint: str,
+        query_text: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+        embedding_tokens: int,
+        chunks_retrieved: int,
+        latency_ms: float,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """
+        `charge` without the commit, so it can share a transaction with the work
+        it pays for. A second charge with the same key violates a unique
+        constraint, which rolls back that whole transaction.
         """
         amount = self.compute_cost(prompt_tokens, completion_tokens, embedding_tokens)
 
@@ -256,11 +288,9 @@ class CreditService:
                 reason=CreditTransactionReason.USAGE_DEBIT,
                 balance_after=new_balance,
                 reference_id=usage_log.id,
+                idempotency_key=idempotency_key,
             )
         )
-        await self.db.commit()
-        await self.db.refresh(usage_log)
-        return usage_log
 
 
 async def require_credits(

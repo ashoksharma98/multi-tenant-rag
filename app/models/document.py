@@ -38,6 +38,10 @@ class Document(Base, TimestampMixin):
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # Processing attempts since the last upload. Kept here because a killed
+    # worker can't count its own crashes.
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+
     # 1-based numbers of PDF pages left out for having little or no text.
     skipped_pages: Mapped[list[int]] = mapped_column(
         ARRAY(Integer), default=list, server_default="{}", nullable=False

@@ -34,6 +34,7 @@ Built as an end-to-end systems project: async API design, background job process
 **Document Ingestion & RAG**
 - Upload PDF / TXT / Markdown documents per tenant
 - Async pipeline (Celery): extract text → chunk → embed → store, so uploads return immediately instead of blocking on LLM calls
+- **Repeatable ingestion**: a killed, retried or twice-delivered task still produces one set of chunks and one charge, tested by killing a worker process just before it commits
 - **Content-based deduplication** — SHA-256 hash of the file bytes, unique per tenant; re-uploading identical content reuses the existing document and does zero extra embedding work, with a race-safe insert path for concurrent duplicate uploads
 - **Hybrid search**: dense vector similarity (pgvector cosine distance) fused with sparse full-text search (Postgres `tsvector`/`websearch_to_tsquery`) via Reciprocal Rank Fusion (rank fusion with equal weights, not a reranking model)
 - Grounded chat: multi-turn sessions with persisted history, or one-shot RAG queries, with citations that carry the PDF page (or Markdown heading) and a supporting quote. Citations of chunks that were not retrieved are removed, or flagged in streamed answers
@@ -98,7 +99,7 @@ Built as an end-to-end systems project: async API design, background job process
          └──────────────┘        └──────────────────┘
 ```
 
-Uploads return as soon as the `Document` row is created (`202 Accepted`); the actual extract/chunk/embed work happens out-of-band in the Celery worker, with the frontend polling status until it settles.
+Uploads return as soon as the `Document` row is created (`202 Accepted`); the actual extract/chunk/embed work happens out-of-band in the Celery worker, with the frontend polling status until it settles. The file goes to a storage directory both processes share, and the task carries only ids.
 
 ## Tech Stack
 
@@ -236,6 +237,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. The esse
 |---|---|---|
 | `SECRET_KEY` | Yes | JWT signing key, 32+ random bytes, no default. The app refuses to start if it is missing, short, or a placeholder (generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
 | `POSTGRES_*` | Yes | Connection details for a Postgres instance with pgvector |
+| `STORAGE_DIR` | No | Where uploaded files are kept (default `storage/`); the API and the worker must share it |
 | `REDIS_HOST` / `REDIS_PORT` | Yes | Celery broker + rate limiting + circuit breaker |
 | `GROQ_API_KEY` | One of these two | Chat LLM provider |
 | `AZURE_OPENAI_ENDPOINT` + `OPENAI_API_KEY` | required for embeddings | Also usable as a second chat provider for automatic failover |
@@ -252,6 +254,8 @@ A few decisions worth calling out, since they're the actual substance of this pr
 - **Keyword search reads a stored `tsvector`.** The query used to call `to_tsvector()` on every chunk the tenant owns. Switching to the generated `search_vector` column cut it from 2,446 ms to 47 ms for a tenant with 40,000 synthetic chunks, and from 150 ms to 4 ms for one with 1,000 (single runs on a laptop; plans in [`evals/results/`](evals/results/), reproduce with `python -m evals.keyword_plans`). See the known limitation on the GIN index below.
 - **Small tenants still get k results from the shared vector index.** HNSW returns the nearest chunks of any tenant and filters afterwards, so when a large tenant's chunks sit closer to the query, a small tenant can get nothing: 0 of 15 in [the experiment](evals/results/vector-tenant-filter.txt), even with `ef_search` raised to 200. Vector search therefore uses pgvector's iterative scans, which returned all 15, and falls back to an exact scan of the tenant's own chunks if it still comes up short. The trade-off is one extra round trip per search to turn the setting on, plus a second query when the fallback runs. Separate indexes or partitions per tenant would also work, but aren't justified at this scale.
 - **LLM failover never splices a stream.** For streaming responses, failover is only allowed to happen *before* the first token — once a provider starts streaming, that response completes with that provider or fails outright, rather than risking a reply that's half one model's output and half another's.
+- **Ingestion is safe to repeat.** Tasks are acknowledged only after the work, so a task whose worker dies is delivered again. Chunks, status and credit charge are saved in one transaction, under a row lock and only if the document isn't completed yet, so each run saves everything or nothing. The charge also has a unique key per document in the ledger. Embedding calls repeated by a retry aren't billed to the tenant, but the provider does charge for them.
+- **Retries are bounded.** Temporary errors get 4 attempts in total, about 10, 20 and 40 seconds apart. Attempts are counted in the database, so a document that keeps crashing its worker is given up too. Permanent failures, such as a PDF without text, aren't retried. There is no separate dead-letter queue: failed documents keep their reason and file, and uploading the file again starts over. The same goes for a document that has been stuck for 15 minutes.
 - **The circuit breaker is centralized in Redis**, not in-process memory, so it's shared correctly across the API process and the Celery worker — a provider outage detected by one is immediately respected by the other.
 - **Middleware ordering is deliberate.** CORS is registered *after* the rate-limit middleware so it ends up outermost (Starlette wraps in reverse of registration order) — a CORS preflight has to be answered before it can be rate-limited, otherwise a throttled client sees an opaque CORS failure instead of a real `429`.
 - **The auth dependency chain is a single query.** Validating "is this user active" and "is this tenant active" used to be two separate round trips on every authenticated request; they're now one joined query, cached per-request by FastAPI's dependency injection regardless of how many downstream dependencies need the result.
@@ -268,11 +272,12 @@ Deliberate simplifications, kept to make the project easy to follow:
 - **Citation checks cover the source, not the claim.** They confirm that a cited chunk was retrieved and show its sentence with the most words in common with the claim; they do not prove that the sentence supports it. Chunks never span PDF pages, so a sentence that crosses a page break is split. Documents uploaded before page numbers were stored have none, and re-uploading the same file does not add them, because it is recognised as a duplicate.
 - **Keyword search only matches chunks containing every meaningful word of the question.** Full questions rarely match (keyword-only Recall@5 is 0.09), so it mostly helps with short, exact queries such as error codes. Matching any word instead was tested and rejected: it raised keyword-only Recall@5 to 0.93, but its weaker matches pushed correct vector results down, and fused MRR fell from 0.856 to 0.836 at best, whatever the fusion weight ([results](evals/results/keyword-or-experiment.txt)).
 - **Keyword search time grows with the tenant's size, because row-level security rules out the GIN index.** Postgres won't run the full-text operator `@@` before the security check, since it isn't marked leakproof, so it filters the tenant's own chunks instead. The same query takes 0.3 ms as a superuser. Overriding that needs superuser rights and weakens the isolation guarantee; partitioning large tenants would be the next step.
+- **Uploaded files live on a local volume, unencrypted.** The API and the worker must therefore share a disk. Running them on separate machines needs S3-compatible storage, which means replacing the three functions in `app/core/storage.py`.
 - **Docker Compose is a development setup** (the API runs with `--reload` and a bind mount); see Deployment for production notes.
 
 ## Testing
 
-The suite runs against a real Postgres (pgvector) and Redis in throwaway containers; only the paid embedding and LLM APIs are faked. It covers auth and refresh rotation, tenant isolation (through the API and directly against the database), ingestion, credits, retrieval, and LLM failover.
+The suite runs against a real Postgres (pgvector) and Redis in throwaway containers; only the paid embedding and LLM APIs are faked. It covers auth and refresh rotation, tenant isolation (through the API and directly against the database), ingestion (including killed and duplicated tasks), credits, retrieval, and LLM failover.
 
 ```bash
 docker compose -f docker-compose.test.yml up -d --wait
