@@ -115,7 +115,7 @@ Uploads return as soon as the `Document` row is created (`202 Accepted`); the ac
 | Background jobs | Celery + Redis |
 | Auth | PyJWT, bcrypt |
 | LLM / Embeddings | Groq SDK, Azure OpenAI SDK |
-| Document parsing | pdfplumber / pypdf, tiktoken for token counting |
+| Document parsing | pypdf, tiktoken for token counting |
 | Frontend | React 19, TypeScript, Vite |
 | Frontend state | TanStack Query (server state), Zustand (auth state) |
 | Frontend forms | react-hook-form + zod |
@@ -215,7 +215,7 @@ cp .env.example .env   # fill in real values first
 docker compose up --build
 ```
 
-Starts Redis, the FastAPI app, the Celery worker, and the React frontend (built and served by nginx). Open **http://localhost:5173** -- nginx serves the SPA and proxies `/api/*` to the API, so the browser sees a single origin and no CORS setup is needed. Postgres is expected to be external (e.g. Neon): point `POSTGRES_SERVER` and friends at it in `.env`, and run `docker compose run --rm web uv run alembic upgrade head` once to apply migrations.
+Starts Redis, the FastAPI app, the Celery worker, and the React frontend (built and served by nginx). Open **http://localhost:5173** -- nginx serves the SPA and proxies `/api/*` to the API, so the browser sees a single origin and no CORS setup is needed. Postgres is expected to be external (e.g. Neon): point `POSTGRES_SERVER` and friends at it in `.env`, and run `docker compose run --rm web alembic upgrade head` once to apply migrations.
 
 All published ports are bound to `127.0.0.1`. The compose file is a development setup (the API runs with `--reload` and a bind mount); see Deployment for production notes.
 
@@ -298,7 +298,9 @@ uv run pytest -n 2   # parallel workers; each needs roughly 200 MB of RAM
 
 Tests never read the database or API keys in your `.env`: they force their own local settings and refuse to run against a non-local Postgres.
 
-CI (`.github/workflows/ci.yml`) runs `ruff check`, `ruff format --check`, `mypy`, and `pytest` with coverage on every push and pull request.
+CI (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `main`: `ruff`, `mypy`, `pytest` with coverage, the retrieval regression check, the frontend build, and a Docker build. The tests include running every migration down and up again, and checking that the migrations match the models.
+
+`uv run pre-commit install` runs `ruff` and `mypy` before each commit, in the versions pinned by `uv.lock`.
 
 ## Retrieval Evaluation
 

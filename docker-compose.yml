@@ -18,10 +18,9 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: ai_engine_fastapi
-    command: uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     volumes:
       - .:/app
-      - /app/.venv
       - uploads:/data/uploads
     ports:
       - "127.0.0.1:8000:8000"
@@ -45,7 +44,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -74,10 +73,9 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: ai_engine_celery_worker
-    command: uv run celery -A app.core.celery_app worker --loglevel=info
+    command: celery -A app.core.celery_app worker --loglevel=info
     volumes:
       - .:/app
-      - /app/.venv
       - uploads:/data/uploads
     env_file:
       - .env

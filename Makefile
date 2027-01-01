@@ -1,8 +1,20 @@
 # Without make (e.g. on Windows), run the commands directly.
-.PHONY: up test-services test eval eval-embed
+.PHONY: up migrate lint hooks test-services test eval eval-embed
 
 up:
 	docker compose up --build
+
+# Applies migrations to the database in .env.
+migrate:
+	uv run alembic upgrade head
+
+lint:
+	uv run ruff check .
+	uv run ruff format --check .
+	uv run mypy
+
+hooks:
+	uv run pre-commit install
 
 test-services:
 	docker compose -f docker-compose.test.yml up -d --wait

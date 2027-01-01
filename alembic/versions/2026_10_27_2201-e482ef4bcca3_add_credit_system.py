@@ -116,12 +116,12 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.drop_constraint(None, 'usage_logs', type_='foreignkey')
+    op.drop_constraint('usage_logs_user_id_fkey', 'usage_logs', type_='foreignkey')
     op.drop_index(op.f('ix_usage_logs_user_id'), table_name='usage_logs')
     op.drop_column('usage_logs', 'credits_charged')
     op.drop_column('usage_logs', 'user_id')
     op.add_column('tenants', sa.Column('monthly_token_limit', sa.INTEGER(), autoincrement=False, nullable=True))
-    op.drop_constraint(None, 'tenants', type_='foreignkey')
+    op.drop_constraint('tenants_plan_id_fkey', 'tenants', type_='foreignkey')
     op.drop_column('tenants', 'next_refill_at')
     op.drop_column('tenants', 'trial_ends_at')
     op.drop_column('tenants', 'credit_balance')
