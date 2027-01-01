@@ -5,6 +5,7 @@ import { Search, Sparkles, Square } from "lucide-react";
 import { searchApi } from "@/api/search";
 import { streamRagChat } from "@/api/rag";
 import type { CitationCheck, SearchResultChunk } from "@/api/types";
+import { RefusedNote } from "@/components/chat/RefusedNote";
 import { SourceList } from "@/components/chat/SourceList";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -74,6 +75,7 @@ function AskPanel() {
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<SearchResultChunk[]>([]);
   const [check, setCheck] = useState<CitationCheck | null>(null);
+  const [refused, setRefused] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
@@ -91,6 +93,7 @@ function AskPanel() {
     setAnswer("");
     setSources([]);
     setCheck(null);
+    setRefused(false);
     setError(null);
     setAsked(true);
     setStreaming(true);
@@ -102,6 +105,7 @@ function AskPanel() {
         onSources: setSources,
         onToken: (t) => setAnswer((prev) => prev + t),
         onCitations: setCheck,
+        onDone: (result) => setRefused(result.refused),
         onError: setError,
       },
       controller.signal
@@ -154,6 +158,7 @@ function AskPanel() {
               {answer || (streaming ? "Thinking…" : "")}
               {streaming && answer && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-slate-400 align-middle" />}
             </p>
+            {refused && <RefusedNote />}
             {!streaming && <SourceList sources={sources} check={check} />}
           </CardBody>
         </Card>

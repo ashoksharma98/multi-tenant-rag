@@ -6,6 +6,7 @@ import { chatApi } from "@/api/chat";
 import { ApiError } from "@/api/client";
 import type { ChatMessageResultResponse, ChatSessionDetailResponse } from "@/api/types";
 import { MessageBubble } from "@/components/chat/MessageBubble";
+import { RefusedNote } from "@/components/chat/RefusedNote";
 import { SourceList } from "@/components/chat/SourceList";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -28,8 +29,9 @@ function SessionBody({ sessionId }: { sessionId: string }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
-  // History from the API doesn't carry sources, so keep the latest reply's here.
-  const [latestResult, setLatestResult] = useState<ChatMessageResultResponse | null>(null);
+  // History from the API doesn't carry sources, so keep those of this visit's
+  // replies here, by position in the conversation.
+  const [results, setResults] = useState<Record<number, ChatMessageResultResponse>>({});
 
   const queryKey = ["chat", "session", sessionId];
   const { data: session, isLoading, error } = useQuery({
@@ -42,7 +44,8 @@ function SessionBody({ sessionId }: { sessionId: string }) {
     mutationFn: (message: string) => chatApi.sendMessage(sessionId, message),
     onMutate: (message) => setPendingMessage(message),
     onSuccess: (result) => {
-      setLatestResult(result);
+      const position = queryClient.getQueryData<ChatSessionDetailResponse>(queryKey)?.messages.length;
+      if (position !== undefined) setResults((old) => ({ ...old, [position + 1]: result })); // after the question
       // Append locally so the new turn appears instantly with no refetch flicker.
       queryClient.setQueryData<ChatSessionDetailResponse>(queryKey, (old) => {
         if (!old) return old;
@@ -102,8 +105,6 @@ function SessionBody({ sessionId }: { sessionId: string }) {
     );
   }
 
-  const lastAssistantId = [...session.messages].reverse().find((m) => m.role === "assistant")?.id;
-
   return (
     <div className="flex h-full max-h-[calc(100vh-8rem)] min-h-[32rem] flex-col">
       <header className="border-b border-slate-200 bg-white px-4 py-3">
@@ -114,16 +115,20 @@ function SessionBody({ sessionId }: { sessionId: string }) {
         {session.messages.length === 0 && !pendingMessage && (
           <p className="py-10 text-center text-sm text-slate-400">Ask a question about your documents.</p>
         )}
-        {session.messages.map((m) => (
-          <div key={m.id}>
-            <MessageBubble role={m.role}>{m.content}</MessageBubble>
-            {m.id === lastAssistantId && !send.isPending && (
-              <div className="pl-11">
-                <SourceList sources={latestResult?.sources ?? []} check={latestResult} />
-              </div>
-            )}
-          </div>
-        ))}
+        {session.messages.map((m, i) => {
+          const result = results[i];
+          return (
+            <div key={m.id}>
+              <MessageBubble role={m.role}>{m.content}</MessageBubble>
+              {result && (
+                <div className="pl-11">
+                  {result.refused && <RefusedNote />}
+                  <SourceList sources={result.sources} check={result} />
+                </div>
+              )}
+            </div>
+          );
+        })}
         {pendingMessage && (
           <>
             <MessageBubble role="user">{pendingMessage}</MessageBubble>
