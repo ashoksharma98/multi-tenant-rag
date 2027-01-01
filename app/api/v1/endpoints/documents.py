@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Response, UploadFile, status
 
 from app.api.dependencies import get_current_tenant_id, get_current_user, require_admin
-from app.core.rate_limit import ai_usage_rate_limit_dependencies
+from app.api.rate_limits import limit_ai_usage
 from app.models.user import User
 from app.schemas.document import (
     DocumentDetailResponse,
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/documents", tags=["documents"])
     "/upload",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[*ai_usage_rate_limit_dependencies(), Depends(require_credits)],
+    dependencies=[Depends(limit_ai_usage), Depends(require_credits)],
 )
 async def upload_document(
     response: Response,

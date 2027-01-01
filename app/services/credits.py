@@ -1,18 +1,22 @@
 import math
 import time
 import uuid
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
+from redis.asyncio import Redis
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_tenant_id, get_tenant_db
 from app.core.config import settings
 from app.core.logging import current_context
+from app.core.redis_client import get_redis
+from app.core.reservations import running_request
 from app.models.analytics import UsageLog
 from app.models.credit import CreditTransaction, CreditTransactionReason, Plan
 from app.models.tenant import Tenant
@@ -139,10 +143,11 @@ class CreditService:
         plan = await self.db.get_one(Plan, tenant.plan_id)
         return tenant, plan
 
-    async def ensure_access(self, tenant_id: uuid.UUID) -> None:
+    async def ensure_access(self, tenant_id: uuid.UUID) -> int:
         """
         Pre-flight admission check: applies a lazy recurring refill if one is
-        due, then enforces the trial cutoff and balance. Raises 402 if blocked.
+        due, then enforces the trial cutoff and balance. Raises 402 if blocked,
+        otherwise returns the balance.
         """
         tenant = await self.db.get(Tenant, tenant_id)
         if tenant is None:
@@ -170,6 +175,12 @@ class CreditService:
 
         if tenant.credit_balance <= 0:
             raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, _INSUFFICIENT_CREDITS_DETAIL)
+        return tenant.credit_balance
+
+    async def can_afford(self, tenant_id: uuid.UUID, *, embedding_tokens: int) -> bool:
+        """For work whose whole cost is known before it is paid for."""
+        balance = await self.db.scalar(select(Tenant.credit_balance).where(Tenant.id == tenant_id))
+        return balance is not None and balance >= self.compute_cost(0, 0, embedding_tokens)
 
     async def _apply_recurring_refill(self, tenant: Tenant, plan: Plan, now: datetime) -> None:
         # Callers only get here for plans that do refill.
@@ -322,9 +333,26 @@ class CreditService:
 async def require_credits(
     tenant_id: Annotated[uuid.UUID, Depends(get_current_tenant_id)],
     db: Annotated[AsyncSession, Depends(get_tenant_db)],
-) -> None:
-    """FastAPI dependency: blocks the request with 402 if the tenant can't pay."""
-    await CreditService(db).ensure_access(tenant_id)
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> AsyncGenerator[None, None]:
+    """
+    FastAPI dependency: blocks the request with 402 if the tenant can't pay,
+    and with 429 while the rest of its credits may be needed by requests that
+    are still running. The last request a balance allows can still overdraw it
+    a little, because its cost isn't known in advance.
+    """
+    balance = await CreditService(db).ensure_access(tenant_id)
+    max_running = math.ceil(balance / settings.CREDIT_RESERVE_PER_REQUEST)
+    # Held until the response, including a streamed one, has been sent and charged.
+    async with running_request(redis, tenant_id, max_running) as allowed:
+        if not allowed:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Your remaining credits are reserved for requests that are still running. "
+                "Try again when they finish.",
+                headers={"Retry-After": "5"},
+            )
+        yield
 
 
 def get_credit_service(db: Annotated[AsyncSession, Depends(get_tenant_db)]) -> CreditService:

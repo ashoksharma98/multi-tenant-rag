@@ -9,8 +9,8 @@ from app.api.dependencies import (
     get_embedding_service,
     get_llm_service,
 )
+from app.api.rate_limits import limit_ai_usage
 from app.api.v1.common import chunks_to_results, citations_to_response
-from app.core.rate_limit import ai_usage_rate_limit_dependencies
 from app.models.user import User
 from app.schemas.chat import (
     ChatMessageRequest,
@@ -69,7 +69,7 @@ async def delete_session(
 @router.post(
     "/sessions/{session_id}/messages",
     response_model=ChatMessageResultResponse,
-    dependencies=[*ai_usage_rate_limit_dependencies(), Depends(require_credits)],
+    dependencies=[Depends(limit_ai_usage), Depends(require_credits)],
 )
 async def send_message(
     session_id: uuid.UUID,

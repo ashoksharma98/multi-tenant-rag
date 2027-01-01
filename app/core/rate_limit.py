@@ -1,17 +1,14 @@
 import logging
-import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
-from app.api.dependencies import get_current_tenant_id, get_current_user
 from app.core.config import settings
 from app.core.redis_client import get_redis
-from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -103,56 +100,3 @@ def rate_limit_by_ip(
         )
 
     return _dependency
-
-
-def rate_limit_by_tenant(
-    bucket: str, limit: int, window_seconds: int
-) -> Callable[..., Awaitable[None]]:
-    """Dependency factory: limits requests per tenant, for authenticated routes."""
-
-    async def _dependency(
-        tenant_id: Annotated[uuid.UUID, Depends(get_current_tenant_id)],
-        redis: Annotated[Redis, Depends(get_redis)],
-    ) -> None:
-        await enforce_rate_limit(redis, f"{bucket}:tenant:{tenant_id}", limit, window_seconds)
-
-    return _dependency
-
-
-def rate_limit_by_user(
-    bucket: str, limit: int, window_seconds: int
-) -> Callable[..., Awaitable[None]]:
-    """Dependency factory: limits requests per user, for authenticated routes."""
-
-    async def _dependency(
-        current_user: Annotated[User, Depends(get_current_user)],
-        redis: Annotated[Redis, Depends(get_redis)],
-    ) -> None:
-        await enforce_rate_limit(redis, f"{bucket}:user:{current_user.id}", limit, window_seconds)
-
-    return _dependency
-
-
-def ai_usage_rate_limit_dependencies() -> list[Any]:
-    """
-    Shared budget for every AI-costly endpoint (upload/search/rag/chat): one
-    tenant-wide cap plus a tighter per-user cap inside it, so a single noisy
-    user can't burn through their whole tenant's budget alone. Request-count
-    based for now -- real cost-weighted metering is the credit system, next up.
-    """
-    return [
-        Depends(
-            rate_limit_by_tenant(
-                "ai_usage",
-                settings.RATE_LIMIT_AI_PER_TENANT,
-                settings.RATE_LIMIT_AI_PER_TENANT_WINDOW_SECONDS,
-            )
-        ),
-        Depends(
-            rate_limit_by_user(
-                "ai_usage",
-                settings.RATE_LIMIT_AI_PER_USER,
-                settings.RATE_LIMIT_AI_PER_USER_WINDOW_SECONDS,
-            )
-        ),
-    ]

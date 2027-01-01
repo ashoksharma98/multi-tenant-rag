@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import get_current_user
+from app.api.rate_limits import limit_ai_usage
 from app.api.v1.common import chunks_to_results, citations_to_response, sse_event
-from app.core.rate_limit import ai_usage_rate_limit_dependencies
 from app.core.tokens import count_text_tokens
 from app.db.session import get_sessionmaker
 from app.db.tenant_context import tenant_info
@@ -35,7 +35,7 @@ _STREAM_HEADERS = {
     responses={
         200: {"content": {"text/event-stream": {}}, "description": "SSE stream when stream=true"}
     },
-    dependencies=[*ai_usage_rate_limit_dependencies(), Depends(require_credits)],
+    dependencies=[Depends(limit_ai_usage), Depends(require_credits)],
 )
 async def rag_chat(
     payload: RAGQueryRequest,

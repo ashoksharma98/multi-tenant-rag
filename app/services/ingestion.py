@@ -68,6 +68,10 @@ def _needs_reprocessing(doc: Document) -> bool:
     )
 
 
+def _embedding_tokens(chunks: list[SourceChunk]) -> int:
+    return sum(count_text_tokens(chunk.text) for chunk in chunks)
+
+
 class DocumentIngestionService:
     """Orchestrates document parsing, chunking, embedding, and storage."""
 
@@ -376,6 +380,7 @@ class DocumentIngestionService:
             with tracer.start_as_current_span("extract and chunk"):
                 file_bytes = await asyncio.to_thread(storage.read, key)
                 chunks, skipped = self._extract(file_bytes, content_type)
+            await self._check_credits(tenant_id, chunks)
             with tracer.start_as_current_span("embed chunks", attributes={"chunks": len(chunks)}):
                 embeddings = await self.embedding_service.generate_embeddings(
                     [c.text for c in chunks]
@@ -397,6 +402,16 @@ class DocumentIngestionService:
             else:
                 await self._record_retry(document_id, tenant_id)
             raise
+
+    async def _check_credits(self, tenant_id: uuid.UUID, chunks: list[SourceChunk]) -> None:
+        # The upload was accepted on a positive balance alone; only now is the
+        # price known. Checked before we pay the provider.
+        affordable = await CreditService(self.db).can_afford(
+            tenant_id, embedding_tokens=_embedding_tokens(chunks)
+        )
+        await self.db.rollback()  # no open transaction while waiting for embeddings
+        if not affordable:
+            raise DocumentProcessingError("Not enough credits to process this document.")
 
     def _extract(self, file_bytes: bytes, content_type: str) -> tuple[list[SourceChunk], list[int]]:
         """The chunks to index, and the numbers of the pages that were skipped."""
@@ -460,7 +475,7 @@ class DocumentIngestionService:
             query_text=doc.title,
             prompt_tokens=0,
             completion_tokens=0,
-            embedding_tokens=sum(count_text_tokens(chunk.text) for chunk in chunks),
+            embedding_tokens=_embedding_tokens(chunks),
             chunks_retrieved=0,
             latency_ms=0.0,
             idempotency_key=f"document:{document_id}:ingest",

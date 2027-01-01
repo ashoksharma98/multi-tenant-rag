@@ -6,12 +6,14 @@ from typing import Annotated
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.circuit_breaker import CircuitBreaker
 from app.core.config import settings
 from app.core.logging import bind
+from app.core.rate_limit import enforce_rate_limit
 from app.core.redis_client import get_redis
 from app.core.security import decode_access_token
 from app.db.session import get_async_db
@@ -80,6 +82,19 @@ async def get_token_payload(
         ) from None
 
 
+async def _limit_tenant_requests(
+    token: Annotated[TokenPayload, Depends(get_token_payload)],
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> None:
+    """A ceiling on all of a tenant's requests, so that no tenant can crowd out the others."""
+    await enforce_rate_limit(
+        redis,
+        f"api:tenant:{token.tenant_id}",
+        settings.RATE_LIMIT_API_PER_TENANT,
+        settings.RATE_LIMIT_API_PER_TENANT_WINDOW_SECONDS,
+    )
+
+
 @dataclass(frozen=True)
 class _AuthContext:
     user: User
@@ -88,6 +103,7 @@ class _AuthContext:
 
 async def _load_auth_context(
     token: Annotated[TokenPayload, Depends(get_token_payload)],
+    _limit: Annotated[None, Depends(_limit_tenant_requests)],  # before any query is made
     db: Annotated[AsyncSession, Depends(get_async_db)],
 ) -> _AuthContext:
     """

@@ -134,6 +134,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_AI_PER_USER: int = 20
     RATE_LIMIT_AI_PER_USER_WINDOW_SECONDS: int = 60
 
+    # Every authenticated request of a tenant, whatever the route.
+    RATE_LIMIT_API_PER_TENANT: int = 600
+    RATE_LIMIT_API_PER_TENANT_WINDOW_SECONDS: int = 60
+
     # Coarse, generous baseline applied to every request regardless of route.
     RATE_LIMIT_GLOBAL_PER_IP: int = 300
     RATE_LIMIT_GLOBAL_PER_IP_WINDOW_SECONDS: int = 60
@@ -154,6 +158,9 @@ class Settings(BaseSettings):
     CREDIT_COST_PER_1K_COMPLETION_TOKENS: float = 2.0
     CREDIT_COST_PER_1K_EMBEDDING_TOKENS: float = 0.1
     CREDIT_MIN_CHARGE_PER_REQUEST: int = 1
+    # Held back for each request still running, whose real cost isn't known yet.
+    # About what a typical chat answer costs.
+    CREDIT_RESERVE_PER_REQUEST: int = 3
 
     # Where uploaded files are kept. The API and the worker must share it.
     STORAGE_DIR: str = "storage"
