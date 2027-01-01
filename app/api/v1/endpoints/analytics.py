@@ -1,4 +1,4 @@
-from typing import Annotated, List
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
@@ -27,12 +27,12 @@ async def usage_summary(
     )
 
 
-@router.get("/logs", response_model=List[UsageLogResponse])
+@router.get("/logs", response_model=list[UsageLogResponse])
 async def usage_logs(
     user: Annotated[User, Depends(get_current_user)],
     service: Annotated[AnalyticsService, Depends(get_analytics_service)],
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-) -> List[UsageLogResponse]:
+) -> list[UsageLogResponse]:
     """Admins see every log in the tenant; members only see their own queries."""
     only_user = None if user.role == UserRole.ADMIN else user.id
     logs = await service.list_logs(user.tenant_id, limit=limit, user_id=only_user)

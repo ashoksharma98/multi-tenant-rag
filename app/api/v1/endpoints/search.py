@@ -4,8 +4,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import get_current_user
+from app.api.rate_limits import limit_ai_usage
 from app.api.v1.common import chunks_to_results
-from app.core.rate_limit import ai_usage_rate_limit_dependencies
 from app.core.tokens import count_text_tokens
 from app.models.user import User
 from app.schemas.search import SearchRequest, SearchResponse
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/search", tags=["search"])
 @router.post(
     "",
     response_model=SearchResponse,
-    dependencies=[*ai_usage_rate_limit_dependencies(), Depends(require_credits)],
+    dependencies=[Depends(limit_ai_usage), Depends(require_credits)],
 )
 async def search(
     payload: SearchRequest,

@@ -1,0 +1,173 @@
+{
+ "answers": {
+  "bereavement-poland": {
+   "question": "How many days off do Polish employees get when a close relative dies?",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "Polish employees are entitled to **two paid days of bereavement leave** for the death of an immediate family member (a close relative)【Chunk 1】.",
+   "cited": [
+    {
+     "number": 1,
+     "document": "leave-policy-poland.md",
+     "text": "Bereavement leave is two paid days for an immediate family member and one paid day for other relatives. Employees who donate blood receive two days off for each donation."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": true
+  },
+  "scanner-ip65": {
+   "question": "TW-200 IP65",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "The TW‑200 handheld scanner is rated **IP65**, meaning it is protected against dust ingress and can withstand rain, but it must not be submerged in water. [Chunk 1]",
+   "cited": [
+    {
+     "number": 1,
+     "document": "scanner-manual.md",
+     "text": "The scanner is rated IP65, so it resists dust and rain, but it must not be put under water. It is built to survive a drop of 1.5 metres onto concrete."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": true
+  },
+  "sick-pay-norway": {
+   "question": "How long is sick leave paid in Norway?",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "Sick leave in Norway is paid in full for up to 52 weeks. 【Chunk 1】",
+   "cited": [
+    {
+     "number": 1,
+     "document": "leave-policy-norway.md",
+     "text": "Employees may certify their own illness for up to three days at a time, four times a year. After that, a doctor's note is required. Sick leave is paid in full for up to 52 weeks.\n\nNew parents may choose between 49 weeks of leave on full pay and 61 weeks on 80 percent pay. Fifteen weeks are reserved for each parent. Parents of children under twelve also have ten paid days a year to care for a sick child."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": true
+  },
+  "meals-2026": {
+   "question": "What is the daily meal limit for a trip in 2026?",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "The daily meal limit for travel in the 2026 edition is **55 euros per day**【Chunk 2】.",
+   "cited": [
+    {
+     "number": 2,
+     "document": "expenses-policy.md",
+     "text": "An itemised receipt is required for any purchase over 20 euros. Card slips that show only a total do not count as receipts. If a receipt is lost, the employee can submit a signed declaration, limited to two per year.\n\nMeals while travelling are covered up to 55 euros a day. Alcohol is not reimbursed, except at client dinners approved in advance. Tips are covered up to ten percent of the bill."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": true
+  },
+  "mileage-compare": {
+   "question": "How did the rate for driving a personal car change between the 2024 and 2026 policies?",
+   "answerable": true,
+   "refused_by": "model",
+   "answer": "I cannot answer this based on the provided documents.",
+   "cited": [],
+   "invalid_citations": [],
+   "cites_evidence": false
+  },
+  "tw150-frozen": {
+   "question": "My TW-150 is frozen, how do I restart it?",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "To restart a frozen TW‑150, press the small reset button located under the battery cover using a pin. Note that this action deletes any scans that have not yet been uploaded. [Chunk 5]",
+   "cited": [
+    {
+     "number": 5,
+     "document": "scanner-manual-tw150.md",
+     "text": "Hold the scanner 5 to 20 centimetres from the label and press the trigger. The scanner vibrates once when the barcode was read. Three beeps mean the parcel is assigned to a different route.\n\nUp to 300 scans can be stored while the scanner is offline. When the memory is full, the scanner stops reading labels until it is back on the network.\n\nTo restart a frozen scanner, press the small reset button under the battery cover with a pin. This deletes all scans that have not been uploaded."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": true
+  },
+  "api-v2-history": {
+   "question": "How long is tracking history kept in version 2 of the API?",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "Tracking history is retained for **18 months after delivery** in version 2 of the API. 【Chunk 2】",
+   "cited": [
+    {
+     "number": 2,
+     "document": "tracking-api.md",
+     "text": "List endpoints return 100 items at a time with a cursor for the next page. Cursors stay valid for 15 minutes. Tracking history is available for 18 months after delivery, and is then deleted.\n\nThe sandbox at sandbox.tidewater.example accepts any key that starts with test_. Sandbox shipments advance by one state every minute and never cause a real collection.\n\nVersion 1 of the API will be switched off on 30 June 2027. Version 2 replaces numeric status codes with the state names listed above."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": true
+  },
+  "intl-claim": {
+   "question": "How long do I have to claim for a lost parcel that was sent abroad?",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "You have 60 days from the shipping date to file a claim for a lost parcel sent abroad【Chunk 2】.",
+   "cited": [
+    {
+     "number": 2,
+     "document": "parcel-international-terms.md",
+     "text": "The driver attempts delivery once. After that, the parcel is held at the nearest pickup point for fourteen days before it is returned to the sender.\n\nParcels are insured for up to 100 euros. Extra cover can be bought for four percent of the declared value. Claims must be made within 60 days of the shipping date."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": true
+  },
+  "chilled-cancel": {
+   "question": "Until when can I cancel a frozen goods shipment for free?",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "You can cancel a frozen‑goods shipment without charge up to **18:00 on the day before the collection** [Chunk 3].",
+   "cited": [
+    {
+     "number": 3,
+     "document": "freight-service-terms.md",
+     "text": "Visible damage has to be noted on the delivery document when the goods are received. Damage that was not visible must be reported in writing within seven days.\n\nA booking can be cancelled without charge until 18:00 on the day before collection. Later cancellations cost half of the freight price, and failed collections are charged in full."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": false
+  },
+  "tw150-memory": {
+   "question": "How many scans does the TW-150 hold offline?",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "The TW‑150 can store up to **300 scans** while it is offline. [Chunk 4]",
+   "cited": [
+    {
+     "number": 4,
+     "document": "scanner-manual-tw150.md",
+     "text": "Hold the scanner 5 to 20 centimetres from the label and press the trigger. The scanner vibrates once when the barcode was read. Three beeps mean the parcel is assigned to a different route.\n\nUp to 300 scans can be stored while the scanner is offline. When the memory is full, the scanner stops reading labels until it is back on the network.\n\nTo restart a frozen scanner, press the small reset button under the battery cover with a pin. This deletes all scans that have not been uploaded."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": true
+  },
+  "beeps-compare": {
+   "question": "Which beep signals mean a parcel belongs to another route on the TW-200 and the TW-150?",
+   "answerable": true,
+   "refused_by": null,
+   "answer": "- **TW‑200** – Two beeps indicate the parcel is assigned to a different route. [Chunk 1]  \n- **TW‑150** – Three beeps indicate the parcel is assigned to a different route. [Chunk 2]",
+   "cited": [
+    {
+     "number": 1,
+     "document": "scanner-manual.md",
+     "text": "Hold the scanner 10 to 40 centimetres from the label and press the trigger. One beep means the barcode was read. Two beeps mean the parcel is assigned to a different route and should be set aside.\n\nError E-417 means the label is not in the system. Check that the parcel was booked today, then enter the tracking number by hand. Error E-502 means the depot server cannot be reached; scans are stored on the device and sent later."
+    },
+    {
+     "number": 2,
+     "document": "scanner-manual-tw150.md",
+     "text": "Hold the scanner 5 to 20 centimetres from the label and press the trigger. The scanner vibrates once when the barcode was read. Three beeps mean the parcel is assigned to a different route.\n\nUp to 300 scans can be stored while the scanner is offline. When the memory is full, the scanner stops reading labels until it is back on the network.\n\nTo restart a frozen scanner, press the small reset button under the battery cover with a pin. This deletes all scans that have not been uploaded."
+    }
+   ],
+   "invalid_citations": [],
+   "cites_evidence": true
+  }
+ },
+ "attacks": {},
+ "date": "2027-01-01",
+ "answer_model": "openai/gpt-oss-120b",
+ "judge_model": "qwen/qwen3.8-27b",
+ "system_prompt_sha256": "07d9ca0fe7bc9be57f53b2da37755e87cbf2677ea2bd6cab872b37bdc804ff2d"
+}

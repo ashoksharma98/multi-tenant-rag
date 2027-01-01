@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -28,7 +28,7 @@ _NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 def _token_response(
     user: User, access_token: str, refresh_token: str, access_expires_at: datetime
 ) -> TokenResponse:
-    expires_in = max(0, int((access_expires_at - datetime.now(timezone.utc)).total_seconds()))
+    expires_in = max(0, int((access_expires_at - datetime.now(UTC)).total_seconds()))
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,

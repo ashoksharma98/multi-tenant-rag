@@ -1,0 +1,89 @@
+{
+  "questions": 50,
+  "chunks": 75,
+  "embedding_model": "text-embedding-3-small",
+  "chunking": {
+    "chunker": "RecursiveCharacterChunker",
+    "chunk_size": 500,
+    "chunk_overlap": 100
+  },
+  "metrics": {
+    "vector": {
+      "recall@1": 0.66,
+      "recall@3": 0.94,
+      "recall@5": 0.98,
+      "recall@10": 1.0,
+      "mrr": 0.8157
+    },
+    "keyword": {
+      "recall@1": 0.09,
+      "recall@3": 0.09,
+      "recall@5": 0.09,
+      "recall@10": 0.09,
+      "mrr": 0.1
+    },
+    "fused": {
+      "recall@1": 0.72,
+      "recall@3": 0.94,
+      "recall@5": 0.98,
+      "recall@10": 1.0,
+      "mrr": 0.8557
+    }
+  },
+  "missed_at_5": {
+    "vector": [
+      "chilled-cancel"
+    ],
+    "keyword": [
+      "sabbatical",
+      "password-rotation",
+      "phishing",
+      "payroll-access",
+      "pentest-fix",
+      "status-page",
+      "rollback",
+      "oncall-pay",
+      "parcel-battery",
+      "freight-hazmat",
+      "scanner-ip65",
+      "webhook-verify",
+      "api-v1-end",
+      "pension",
+      "work-abroad",
+      "home-chair",
+      "express-late",
+      "leave-norway",
+      "leave-poland",
+      "sick-note-poland",
+      "sick-pay-norway",
+      "parents-norway",
+      "bereavement-poland",
+      "meals-2024",
+      "meals-2026",
+      "mileage-compare",
+      "mileage-contractor",
+      "tw150-frozen",
+      "tw200-frozen",
+      "tw150-memory",
+      "beeps-compare",
+      "e507",
+      "e612",
+      "release-voice",
+      "release-encryption",
+      "api-v1-limit",
+      "api-v2-history",
+      "api-v1-codes",
+      "intl-weight",
+      "intl-claim",
+      "domestic-attempts",
+      "chilled-waiting",
+      "chilled-cancel",
+      "cold-speed",
+      "assembly-both",
+      "contractor-notice"
+    ],
+    "fused": [
+      "chilled-cancel"
+    ]
+  }
+}

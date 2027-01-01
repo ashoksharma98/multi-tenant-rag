@@ -1,0 +1,17 @@
+ms-marco-MiniLM-L-6-v2 (int8), top 20 fused results, 4 CPU threads, 50 questions
+
+                 R@1     R@3     R@5    R@10     MRR    search time, median / p95 (ms)
+fused          0.720   0.940   0.980   1.000   0.856    121 / 228
+reranked       0.780   0.980   1.000   1.000   0.902    809 / 1146
+
+Rank of the first correct chunk, where it changed:
+  worse  scanner-ip65        1 -> 4
+  better webhook-verify      3 -> 1
+  better api-v1-end          2 -> 1
+  better parents-norway      3 -> 2
+  better tw150-frozen        5 -> 1
+  better tw150-memory        4 -> 2
+  worse  e507                1 -> 2
+  better api-v2-history      2 -> 1
+  better chilled-waiting     2 -> 1
+  better chilled-cancel      6 -> 3

@@ -18,10 +18,10 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: ai_engine_fastapi
-    command: uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     volumes:
       - .:/app
-      - /app/.venv
+      - uploads:/data/uploads
     ports:
       - "127.0.0.1:8000:8000"
     env_file:
@@ -34,6 +34,7 @@ services:
       # stays safe to commit regardless of which database it points at.
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - STORAGE_DIR=/data/uploads
       # The API sits behind the nginx frontend container, which sets
       # X-Forwarded-For itself. Without this every user would share nginx's
       # IP and one per-IP rate-limit bucket. Safe because port 8000 is only
@@ -43,7 +44,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -72,15 +73,20 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: ai_engine_celery_worker
-    command: uv run celery -A app.core.celery_app worker --loglevel=info
+    command: celery -A app.core.celery_app worker --loglevel=info
     volumes:
       - .:/app
-      - /app/.venv
+      - uploads:/data/uploads
     env_file:
       - .env
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - STORAGE_DIR=/data/uploads
     depends_on:
       redis:
         condition: service_healthy
+
+volumes:
+  # Uploaded files, shared by the API and the worker.
+  uploads:

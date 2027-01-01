@@ -1,30 +1,40 @@
-import { API_PREFIX, extractMessage, refreshAccessToken } from "./client";
+import { API_PREFIX, errorFrom, refreshAccessToken } from "./client";
 import { useAuthStore } from "@/store/authStore";
-import type { ApiErrorBody, SearchResultChunk } from "./types";
+import type { CitationCheck, SearchResultChunk } from "./types";
 
 export interface RagStreamHandlers {
   onSources?: (sources: SearchResultChunk[]) => void;
   onToken?: (token: string) => void;
-  onDone?: () => void;
+  onCitations?: (check: CitationCheck) => void;
+  /** `refused`: nothing relevant was found, so the LLM was not asked. */
+  onDone?: (result: { refused: boolean }) => void;
   onError?: (message: string) => void;
 }
 
-function processEvent(raw: string, handlers: RagStreamHandlers) {
+/** Returns true for the event that ends a stream. */
+export function processEvent(raw: string, handlers: RagStreamHandlers): boolean {
   let eventType = "message";
   let data = "";
   for (const line of raw.split("\n")) {
     if (line.startsWith("event:")) eventType = line.slice(6).trim();
     else if (line.startsWith("data:")) data += line.slice(5).trim();
   }
-  if (!data || data === "[DONE]") return;
+  if (!data) return false;
 
   if (eventType === "sources") {
     handlers.onSources?.(JSON.parse(data) as SearchResultChunk[]);
   } else if (eventType === "token") {
     handlers.onToken?.((JSON.parse(data) as { token: string }).token);
+  } else if (eventType === "citations") {
+    handlers.onCitations?.(JSON.parse(data) as CitationCheck);
   } else if (eventType === "error") {
     handlers.onError?.((JSON.parse(data) as { detail?: string }).detail ?? "The response was interrupted.");
+    return true;
+  } else if (eventType === "done") {
+    handlers.onDone?.(JSON.parse(data) as { refused: boolean });
+    return true;
   }
+  return false;
 }
 
 /**
@@ -59,7 +69,13 @@ export async function streamRagChat(
   }
 
   if (res.status === 401) {
-    const newToken = await refreshAccessToken();
+    let newToken: string | null;
+    try {
+      newToken = await refreshAccessToken();
+    } catch (err) {
+      handlers.onError?.((err as Error).message);
+      return;
+    }
     if (!newToken) {
       handlers.onError?.("Your session expired. Please log in again.");
       return;
@@ -74,14 +90,14 @@ export async function streamRagChat(
   }
 
   if (!res.ok || !res.body) {
-    const data: ApiErrorBody | null = await res.json().catch(() => null);
-    handlers.onError?.(extractMessage(res.status, data));
+    handlers.onError?.((await errorFrom(res)).message);
     return;
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let ended = false;
 
   try {
     while (true) {
@@ -93,7 +109,7 @@ export async function streamRagChat(
       while ((sepIndex = buffer.indexOf("\n\n")) !== -1) {
         const rawEvent = buffer.slice(0, sepIndex);
         buffer = buffer.slice(sepIndex + 2);
-        processEvent(rawEvent, handlers);
+        ended = processEvent(rawEvent, handlers) || ended;
       }
     }
   } catch {
@@ -102,5 +118,6 @@ export async function streamRagChat(
     return;
   }
 
-  handlers.onDone?.();
+  // A proxy or a restarting server can close the connection without an error.
+  if (!ended) handlers.onError?.("The response ended early. Please try again.");
 }

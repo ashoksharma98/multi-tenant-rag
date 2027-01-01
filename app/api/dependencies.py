@@ -1,27 +1,31 @@
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Callable
+from typing import Annotated
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.circuit_breaker import CircuitBreaker
 from app.core.config import settings
+from app.core.logging import bind
+from app.core.rate_limit import enforce_rate_limit
 from app.core.redis_client import get_redis
 from app.core.security import decode_access_token
 from app.db.session import get_async_db
+from app.db.tenant_context import set_tenant
 from app.models.tenant import Tenant
 from app.models.user import User, UserRole
-from app.services.embedding import BaseEmbeddingService, AzureEmbeddingService
+from app.services.embedding import AzureEmbeddingService, BaseEmbeddingService
 from app.services.llm import (
+    AzureOpenAILLMService,
     BaseLLMService,
     FailoverLLMService,
     GroqLLMService,
-    AzureOpenAILLMService,
 )
 
 _llm_service: BaseLLMService | None = None
@@ -56,13 +60,13 @@ async def get_token_payload(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Access token has expired.",
             headers=_UNAUTHORIZED_HEADERS,
-        )
+        ) from None
     except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid access token.",
             headers=_UNAUTHORIZED_HEADERS,
-        )
+        ) from None
 
     try:
         return TokenPayload(
@@ -75,7 +79,20 @@ async def get_token_payload(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Malformed access token.",
             headers=_UNAUTHORIZED_HEADERS,
-        )
+        ) from None
+
+
+async def _limit_tenant_requests(
+    token: Annotated[TokenPayload, Depends(get_token_payload)],
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> None:
+    """A ceiling on all of a tenant's requests, so that no tenant can crowd out the others."""
+    await enforce_rate_limit(
+        redis,
+        f"api:tenant:{token.tenant_id}",
+        settings.RATE_LIMIT_API_PER_TENANT,
+        settings.RATE_LIMIT_API_PER_TENANT_WINDOW_SECONDS,
+    )
 
 
 @dataclass(frozen=True)
@@ -86,6 +103,7 @@ class _AuthContext:
 
 async def _load_auth_context(
     token: Annotated[TokenPayload, Depends(get_token_payload)],
+    _limit: Annotated[None, Depends(_limit_tenant_requests)],  # before any query is made
     db: Annotated[AsyncSession, Depends(get_async_db)],
 ) -> _AuthContext:
     """
@@ -99,6 +117,11 @@ async def _load_auth_context(
     request, so no matter how many of those three an endpoint declares, this
     query runs exactly once.
     """
+    # From the signed JWT, never from client input. Every later query on this
+    # request's session is confined to this tenant by row-level security.
+    await set_tenant(db, token.tenant_id)
+    bind(tenant_id=str(token.tenant_id), user_id=str(token.user_id))
+
     query = (
         select(User, Tenant)
         .join(Tenant, Tenant.id == User.tenant_id)
@@ -142,7 +165,7 @@ async def get_current_user(
     return ctx.user
 
 
-def require_roles(*roles: str) -> Callable[[TokenPayload], TokenPayload]:
+def require_roles(*roles: str) -> Callable[..., Awaitable[TokenPayload]]:
     """Dependency factory restricting a route to the given token roles (e.g. 'admin')."""
 
     async def _checker(
@@ -180,8 +203,8 @@ async def get_tenant_db(
 ) -> AsyncGenerator[AsyncSession, None]:
     """
     Database dependency for tenant-scoped routes. Tenant existence/active
-    status is already verified by `_load_auth_context`; this just yields the
-    session once that's satisfied.
+    status is already verified by `_load_auth_context`, which also scoped this
+    same (per-request cached) session to the tenant for row-level security.
     """
     yield db
 

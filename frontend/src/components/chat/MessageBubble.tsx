@@ -8,7 +8,7 @@ interface MessageBubbleProps {
   children: ReactNode;
 }
 
-/** Plain-text bubble. Content is rendered as text (never HTML), so model output can't inject markup. */
+/** Pass model output as text or through AnswerText, never as HTML, so it can't inject markup. */
 export function MessageBubble({ role, children }: MessageBubbleProps) {
   const isUser = role === "user";
   return (

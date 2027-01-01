@@ -1,0 +1,21 @@
+# uv run pre-commit install
+# Local hooks, so that they use the versions in uv.lock, the same as CI.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --frozen --no-sync ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen --no-sync ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: mypy
+        name: mypy
+        entry: uv run --frozen --no-sync mypy
+        language: system
+        types: [python]
+        pass_filenames: false

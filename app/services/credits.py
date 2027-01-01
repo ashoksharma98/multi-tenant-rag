@@ -1,16 +1,22 @@
 import math
 import time
 import uuid
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Annotated, Optional
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
+from redis.asyncio import Redis
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_tenant_id, get_tenant_db
 from app.core.config import settings
+from app.core.logging import current_context
+from app.core.redis_client import get_redis
+from app.core.reservations import running_request
 from app.models.analytics import UsageLog
 from app.models.credit import CreditTransaction, CreditTransactionReason, Plan
 from app.models.tenant import Tenant
@@ -26,10 +32,24 @@ class _DefaultPlanSnapshot:
     (a live ORM instance isn't -- it's tied to the session that loaded it).
     Matches the handful of attributes signup actually reads off a Plan.
     """
+
     id: uuid.UUID
     credit_grant_amount: int
-    trial_period_days: Optional[int]
-    refill_interval_days: Optional[int]
+    trial_period_days: int | None
+    refill_interval_days: int | None
+
+
+def estimate_cost_usd(tokens: dict[str | None, tuple[int, int]]) -> Decimal | None:
+    """`tokens` is {model: (input, output)}. None if any model used has no price."""
+    total = 0.0
+    for model, (tokens_in, tokens_out) in tokens.items():
+        if not tokens_in and not tokens_out:
+            continue
+        price = settings.MODEL_PRICES_USD_PER_1M.get(model or "")
+        if price is None:
+            return None
+        total += (tokens_in * price[0] + tokens_out * price[1]) / 1_000_000
+    return Decimal(f"{total:.6f}")
 
 
 _default_plan_cache: tuple[_DefaultPlanSnapshot, float] | None = None
@@ -97,7 +117,7 @@ class CreditService:
         the ledger insert depends on the tenant row existing first, and may
         order them wrong in the same flush otherwise.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         tenant.plan_id = plan.id
         tenant.credit_balance = plan.credit_grant_amount
         tenant.trial_ends_at = (
@@ -119,35 +139,52 @@ class CreditService:
         )
 
     async def get_credit_status(self, tenant_id: uuid.UUID) -> tuple[Tenant, Plan]:
-        tenant = await self.db.get(Tenant, tenant_id)
-        plan = await self.db.get(Plan, tenant.plan_id)
+        tenant = await self.db.get_one(Tenant, tenant_id)
+        plan = await self.db.get_one(Plan, tenant.plan_id)
         return tenant, plan
 
-    async def ensure_access(self, tenant_id: uuid.UUID) -> None:
+    async def ensure_access(self, tenant_id: uuid.UUID) -> int:
         """
         Pre-flight admission check: applies a lazy recurring refill if one is
-        due, then enforces the trial cutoff and balance. Raises 402 if blocked.
+        due, then enforces the trial cutoff and balance. Raises 402 if blocked,
+        otherwise returns the balance.
         """
         tenant = await self.db.get(Tenant, tenant_id)
         if tenant is None:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Tenant not found.")
-        plan = await self.db.get(Plan, tenant.plan_id)
+        plan = await self.db.get_one(Plan, tenant.plan_id)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Hard trial cutoff only applies to non-renewing plans -- a renewing
         # plan has no inherent end date (subscription cancellation is a
         # billing concern we don't have yet).
-        if plan.refill_interval_days is None and tenant.trial_ends_at and now >= tenant.trial_ends_at:
+        if (
+            plan.refill_interval_days is None
+            and tenant.trial_ends_at
+            and now >= tenant.trial_ends_at
+        ):
             raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, _TRIAL_ENDED_DETAIL)
 
-        if plan.refill_interval_days is not None and tenant.next_refill_at and now >= tenant.next_refill_at:
+        if (
+            plan.refill_interval_days is not None
+            and tenant.next_refill_at
+            and now >= tenant.next_refill_at
+        ):
             await self._apply_recurring_refill(tenant, plan, now)
 
         if tenant.credit_balance <= 0:
             raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, _INSUFFICIENT_CREDITS_DETAIL)
+        return tenant.credit_balance
+
+    async def can_afford(self, tenant_id: uuid.UUID, *, embedding_tokens: int) -> bool:
+        """For work whose whole cost is known before it is paid for."""
+        balance = await self.db.scalar(select(Tenant.credit_balance).where(Tenant.id == tenant_id))
+        return balance is not None and balance >= self.compute_cost(0, 0, embedding_tokens)
 
     async def _apply_recurring_refill(self, tenant: Tenant, plan: Plan, now: datetime) -> None:
+        # Callers only get here for plans that do refill.
+        assert plan.refill_interval_days is not None
         new_next_refill_at = now + timedelta(days=plan.refill_interval_days)
 
         # Atomic conditional UPDATE: only the first of any concurrently-racing
@@ -191,7 +228,7 @@ class CreditService:
         self,
         *,
         tenant_id: uuid.UUID,
-        user_id: Optional[uuid.UUID],
+        user_id: uuid.UUID | None,
         endpoint: str,
         query_text: str,
         prompt_tokens: int,
@@ -199,13 +236,48 @@ class CreditService:
         embedding_tokens: int,
         chunks_retrieved: int,
         latency_ms: float,
-    ) -> UsageLog:
+        llm_model: str | None = None,
+    ) -> None:
         """
         Debits the real cost of a completed request and records it. Runs
         AFTER the work is done since generation length is unknown up front --
         this can take the balance slightly negative, which simply blocks the
         *next* request until refill/upgrade (the standard postpaid-metering
         pattern every major LLM API uses).
+        """
+        await self.stage_charge(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            endpoint=endpoint,
+            query_text=query_text,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            embedding_tokens=embedding_tokens,
+            chunks_retrieved=chunks_retrieved,
+            latency_ms=latency_ms,
+            llm_model=llm_model,
+        )
+        await self.db.commit()
+
+    async def stage_charge(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID | None,
+        endpoint: str,
+        query_text: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+        embedding_tokens: int,
+        chunks_retrieved: int,
+        latency_ms: float,
+        llm_model: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """
+        `charge` without the commit, so it can share a transaction with the work
+        it pays for. A second charge with the same key violates a unique
+        constraint, which rolls back that whole transaction.
         """
         amount = self.compute_cost(prompt_tokens, completion_tokens, embedding_tokens)
 
@@ -236,6 +308,14 @@ class CreditService:
             credits_charged=amount,
             latency_ms=latency_ms,
             chunks_retrieved=chunks_retrieved,
+            llm_model=llm_model,
+            cost_usd=estimate_cost_usd(
+                {
+                    llm_model: (prompt_tokens, completion_tokens),
+                    settings.AZURE_OPENAI_EMBEDDING_DEPLOYMENT: (embedding_tokens, 0),
+                }
+            ),
+            request_id=current_context().get("request_id"),
         )
         self.db.add(usage_log)
         self.db.add(
@@ -245,19 +325,34 @@ class CreditService:
                 reason=CreditTransactionReason.USAGE_DEBIT,
                 balance_after=new_balance,
                 reference_id=usage_log.id,
+                idempotency_key=idempotency_key,
             )
         )
-        await self.db.commit()
-        await self.db.refresh(usage_log)
-        return usage_log
 
 
 async def require_credits(
     tenant_id: Annotated[uuid.UUID, Depends(get_current_tenant_id)],
     db: Annotated[AsyncSession, Depends(get_tenant_db)],
-) -> None:
-    """FastAPI dependency: blocks the request with 402 if the tenant can't pay."""
-    await CreditService(db).ensure_access(tenant_id)
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> AsyncGenerator[None, None]:
+    """
+    FastAPI dependency: blocks the request with 402 if the tenant can't pay,
+    and with 429 while the rest of its credits may be needed by requests that
+    are still running. The last request a balance allows can still overdraw it
+    a little, because its cost isn't known in advance.
+    """
+    balance = await CreditService(db).ensure_access(tenant_id)
+    max_running = math.ceil(balance / settings.CREDIT_RESERVE_PER_REQUEST)
+    # Held until the response, including a streamed one, has been sent and charged.
+    async with running_request(redis, tenant_id, max_running) as allowed:
+        if not allowed:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Your remaining credits are reserved for requests that are still running. "
+                "Try again when they finish.",
+                headers={"Retry-After": "5"},
+            )
+        yield
 
 
 def get_credit_service(db: Annotated[AsyncSession, Depends(get_tenant_db)]) -> CreditService:

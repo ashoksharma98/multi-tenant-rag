@@ -1,4 +1,6 @@
 import io
+from dataclasses import dataclass
+
 from pypdf import PdfReader
 
 
@@ -6,15 +8,28 @@ class UnsupportedFileTypeError(ValueError):
     """Raised for a file type we don't know how to extract text from."""
 
 
+@dataclass(frozen=True)
+class ExtractedPage:
+    number: int | None  # 1-based position in the PDF; None for formats without pages
+    text: str
+
+    def is_usable(self, min_pdf_chars: int) -> bool:
+        """Only letters and digits count, so dotted lines and rules don't."""
+        required = 1 if self.number is None else min_pdf_chars
+        return sum(c.isalnum() for c in self.text) >= required
+
+
 class DocumentExtractor:
     """Extracts text content from various file formats."""
 
     @staticmethod
-    def extract_text(file_bytes: bytes, file_type: str) -> str:
+    def extract_pages(file_bytes: bytes, file_type: str) -> list[ExtractedPage]:
+        """One entry per PDF page, including empty ones; a single entry for text files."""
         file_type = file_type.lower()
 
         if file_type in ["text/plain", "txt", "md", "text/markdown"]:
-            return file_bytes.decode("utf-8", errors="ignore")
+            text = file_bytes.decode("utf-8", errors="ignore")
+            return [ExtractedPage(None, _clean(text))]
 
         elif file_type in ["application/pdf", "pdf"]:
             return DocumentExtractor._extract_pdf(file_bytes)
@@ -25,23 +40,17 @@ class DocumentExtractor:
             )
 
     @staticmethod
-    def _extract_pdf(file_bytes: bytes) -> str:
+    def _extract_pdf(file_bytes: bytes) -> list[ExtractedPage]:
         try:
-            pdf_file = io.BytesIO(file_bytes)
-            reader = PdfReader(pdf_file)
-            extracted_text = []
-
-            for _, page in enumerate(reader.pages):
-                text = page.extract_text()
-                if text:
-                    extracted_text.append(text)
-
-            full_text = "\n\n".join(extracted_text).strip()
-
-            if not full_text:
-                raise ValueError("PDF contains no extractable text.")
-
-            return full_text
-
+            reader = PdfReader(io.BytesIO(file_bytes))
+            return [
+                ExtractedPage(number, _clean(page.extract_text() or ""))
+                for number, page in enumerate(reader.pages, start=1)
+            ]
         except Exception as e:
-            raise ValueError(f"Failed to extract PDF contents: {str(e)}")
+            raise ValueError(f"Failed to extract PDF contents: {str(e)}") from e
+
+
+def _clean(text: str) -> str:
+    # Postgres text columns reject NUL, which some PDFs contain.
+    return text.replace("\x00", "")

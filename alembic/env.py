@@ -5,11 +5,10 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+import app.models  # noqa: F401 -- registers every model on Base.metadata for autogenerate
 from alembic import context
-
 from app.core.config import settings
 from app.db.base import Base
-import app.models  # noqa: F401 -- registers every model on Base.metadata for autogenerate
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -26,7 +25,8 @@ if config.config_file_name is not None:
 # target_metadata = mymodel.Base.metadata
 target_metadata = Base.metadata
 
-config.set_main_option("sqlalchemy.url", settings.ASYNC_DATABASE_URI)
+# % is ConfigParser interpolation syntax, and passwords may contain %-escapes.
+config.set_main_option("sqlalchemy.url", settings.MIGRATION_DATABASE_URI.replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

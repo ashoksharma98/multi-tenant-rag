@@ -1,0 +1,35 @@
+50 answerable and 8 unanswerable questions
+
+Refused:   similarity only              similarity, unless a keyword matches (used)
+threshold  unanswerable  answerable     unanswerable  answerable
+0.15                  2           0                2           0
+0.2                   2           0                2           0
+0.25                  2           0                2           0
+0.3                   3           1                3           0
+0.35                  3           1                3           0  <- chosen
+0.4                   4           2                4           0
+0.41                  5           2                5           0
+0.45                  6          11                6           9
+0.5                   6          19                6          15
+0.55                  7          30                7          26
+0.61                  8          40                8          36
+
+Unanswerable questions, and the ten weakest answerable ones
+0.116  unanswerable  no-capital
+0.140  unanswerable  no-cooking
+0.264  unanswerable  no-dental
+0.294  answerable    ex7                  keyword match
+0.365  answerable    freight-liability    keyword match
+0.385  unanswerable  no-stock
+0.404  unanswerable  no-graphql
+0.420  answerable    password-rotation
+0.421  answerable    meals-2026
+0.425  unanswerable  no-parcel-price
+0.425  answerable    api-v1-end
+0.426  answerable    phishing
+0.430  answerable    meals-2024
+0.430  answerable    mileage-compare
+0.439  answerable    rollback
+0.439  answerable    api-v1-codes
+0.529  unanswerable  no-ceo
+0.604  unanswerable  no-scanner-price

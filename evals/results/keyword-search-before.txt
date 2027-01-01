@@ -1,0 +1,84 @@
+== App role, tenant with 40,000 chunks ==
+SELECT document_chunks.id 
+FROM document_chunks 
+WHERE document_chunks.tenant_id = $1::UUID AND (to_tsvector($2::REGCONFIG, document_chunks.content) @@ websearch_to_tsquery($3::REGCONFIG, $4::VARCHAR)) ORDER BY ts_rank_cd(to_tsvector($2::REGCONFIG, document_chunks.content), websearch_to_tsquery($3::REGCONFIG, $4::VARCHAR)) DESC 
+ LIMIT $5::INTEGER
+-- parameters: ['00000000-0000-0000-0000-000000000001', 'english', 'english', 'w2500 w3500', '15']
+
+Limit  (cost=15868.63..15868.64 rows=1 width=20) (actual time=2435.665..2446.222 rows=1 loops=1)
+  Buffers: shared hit=6924
+  ->  Sort  (cost=15868.63..15868.64 rows=1 width=20) (actual time=2435.663..2446.218 rows=1 loops=1)
+        Sort Key: (ts_rank_cd(to_tsvector('english'::regconfig, content), '''w2500'' & ''w3500'''::tsquery)) DESC
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=6924
+        ->  Gather  (cost=1448.51..15868.62 rows=1 width=20) (actual time=2435.242..2446.187 rows=1 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              Buffers: shared hit=6924
+              ->  Result  (cost=448.51..14868.52 rows=1 width=20) (actual time=2178.149..2419.394 rows=0 loops=3)
+                    One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = '00000000-0000-0000-0000-000000000001'::uuid)
+                    Buffers: shared hit=6924
+                    ->  Parallel Bitmap Heap Scan on document_chunks  (cost=448.51..14868.27 rows=1 width=340) (actual time=2177.895..2419.134 rows=0 loops=3)
+                          Recheck Cond: (tenant_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                          Filter: (to_tsvector('english'::regconfig, content) @@ '''w2500'' & ''w3500'''::tsquery)
+                          Rows Removed by Filter: 13333
+                          Heap Blocks: exact=2290
+                          Buffers: shared hit=6924
+                          ->  Bitmap Index Scan on ix_document_chunks_tenant_id  (cost=0.00..448.50 rows=40028 width=0) (actual time=12.048..12.049 rows=40000 loops=1)
+                                Index Cond: (tenant_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                                Buffers: shared hit=33
+Planning Time: 0.288 ms
+Execution Time: 2446.295 ms
+
+== App role, tenant with 1,000 chunks ==
+SELECT document_chunks.id 
+FROM document_chunks 
+WHERE document_chunks.tenant_id = $1::UUID AND (to_tsvector($2::REGCONFIG, document_chunks.content) @@ websearch_to_tsquery($3::REGCONFIG, $4::VARCHAR)) ORDER BY ts_rank_cd(to_tsvector($2::REGCONFIG, document_chunks.content), websearch_to_tsquery($3::REGCONFIG, $4::VARCHAR)) DESC 
+ LIMIT $5::INTEGER
+-- parameters: ['00000000-0000-0000-0000-000000000002', 'english', 'english', 'w2500 w3500', '15']
+
+Limit  (cost=708.94..708.94 rows=1 width=20) (actual time=149.870..149.873 rows=0 loops=1)
+  Buffers: shared hit=1002
+  ->  Sort  (cost=708.94..708.94 rows=1 width=20) (actual time=149.867..149.870 rows=0 loops=1)
+        Sort Key: (ts_rank_cd(to_tsvector('english'::regconfig, content), '''w2500'' & ''w3500'''::tsquery)) DESC
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=1002
+        ->  Result  (cost=0.29..708.93 rows=1 width=20) (actual time=149.858..149.859 rows=0 loops=1)
+              One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = '00000000-0000-0000-0000-000000000002'::uuid)
+              Buffers: shared hit=1002
+              ->  Index Scan using ix_document_chunks_tenant_id on document_chunks  (cost=0.29..708.68 rows=1 width=340) (actual time=149.836..149.837 rows=0 loops=1)
+                    Index Cond: (tenant_id = '00000000-0000-0000-0000-000000000002'::uuid)
+                    Filter: (to_tsvector('english'::regconfig, content) @@ '''w2500'' & ''w3500'''::tsquery)
+                    Rows Removed by Filter: 1000
+                    Buffers: shared hit=1002
+Planning Time: 0.296 ms
+Execution Time: 149.939 ms
+
+== Superuser (no RLS), 40,000 chunks ==
+SELECT document_chunks.id 
+FROM document_chunks 
+WHERE document_chunks.tenant_id = $1::UUID AND (to_tsvector($2::REGCONFIG, document_chunks.content) @@ websearch_to_tsquery($3::REGCONFIG, $4::VARCHAR)) ORDER BY ts_rank_cd(to_tsvector($2::REGCONFIG, document_chunks.content), websearch_to_tsquery($3::REGCONFIG, $4::VARCHAR)) DESC 
+ LIMIT $5::INTEGER
+-- parameters: ['00000000-0000-0000-0000-000000000001', 'english', 'english', 'w2500 w3500', '15']
+
+Limit  (cost=15868.62..15868.63 rows=1 width=20) (actual time=2587.125..2599.056 rows=1 loops=1)
+  Buffers: shared hit=6924
+  ->  Sort  (cost=15868.62..15868.63 rows=1 width=20) (actual time=2587.123..2599.052 rows=1 loops=1)
+        Sort Key: (ts_rank_cd(to_tsvector('english'::regconfig, content), '''w2500'' & ''w3500'''::tsquery)) DESC
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=6924
+        ->  Gather  (cost=1448.50..15868.61 rows=1 width=20) (actual time=2586.804..2599.022 rows=1 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              Buffers: shared hit=6924
+              ->  Parallel Bitmap Heap Scan on document_chunks  (cost=448.50..14868.51 rows=1 width=20) (actual time=2389.016..2576.596 rows=0 loops=3)
+                    Recheck Cond: (tenant_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                    Filter: (to_tsvector('english'::regconfig, content) @@ '''w2500'' & ''w3500'''::tsquery)
+                    Rows Removed by Filter: 13333
+                    Heap Blocks: exact=2167
+                    Buffers: shared hit=6924
+                    ->  Bitmap Index Scan on ix_document_chunks_tenant_id  (cost=0.00..448.50 rows=40028 width=0) (actual time=6.912..6.913 rows=40000 loops=1)
+                          Index Cond: (tenant_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                          Buffers: shared hit=33
+Planning Time: 0.267 ms
+Execution Time: 2599.116 ms

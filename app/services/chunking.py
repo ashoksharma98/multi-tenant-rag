@@ -1,26 +1,26 @@
-from typing import List
-
-
-class RecursiveTokenChunker:
+class RecursiveCharacterChunker:
     """
-    Recursively splits text into chunks of specified token/character sizes
-    with configurable overlap to preserve context across boundaries.
+    Splits text into chunks of at most `chunk_size` CHARACTERS (not tokens: in
+    the eval corpus, 500 characters came to at most 119 tokens), at the largest
+    natural boundary that fits, with some overlap to preserve context.
     """
 
-    def __init__(self, chunk_size: int = 500, chunk_overlap: int = 100, separators: List[str] | None = None):
+    def __init__(
+        self, chunk_size: int = 500, chunk_overlap: int = 100, separators: list[str] | None = None
+    ):
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         self.separators = separators or ["\n\n", "\n", ". ", "? ", "! ", " ", ""]
 
-    def split_text(self, text: str) -> List[str]:
+    def split_text(self, text: str) -> list[str]:
         text = text.strip()
         if not text:
             return []
 
         return self._recursive_split(text, self.separators)
 
-    def _recursive_split(self, text: str, separators: List[str]) -> List[str]:
-        final_chunks: List[str] = []
+    def _recursive_split(self, text: str, separators: list[str]) -> list[str]:
+        final_chunks: list[str] = []
 
         separator = separators[-1]
         new_separators = []
@@ -31,7 +31,7 @@ class RecursiveTokenChunker:
                 break
             if _s in text:
                 separator = _s
-                new_separators = separators[i+1:]
+                new_separators = separators[i + 1 :]
                 break
 
         if separator != "":
@@ -39,7 +39,7 @@ class RecursiveTokenChunker:
         else:
             splits = list(text)
 
-        good_splits: List[str] = []
+        good_splits: list[str] = []
 
         for s in splits:
             if len(s) <= self.chunk_size:
@@ -61,9 +61,9 @@ class RecursiveTokenChunker:
 
         return final_chunks
 
-    def _merge_splits(self, splits: List[str], separator: str) -> List[str]:
-        chunks: List[str] = []
-        current_doc: List[str] = []
+    def _merge_splits(self, splits: list[str], separator: str) -> list[str]:
+        chunks: list[str] = []
+        current_doc: list[str] = []
         total = 0
 
         for s in splits:

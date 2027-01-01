@@ -78,6 +78,16 @@ export function AppShell() {
             <Sparkles className="size-4" aria-hidden />
           </div>
           <span className="text-sm font-semibold text-slate-900">AI Engine</span>
+          {/* Small screens have no room for the account panel below. */}
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={signingOut}
+            className="ml-auto flex items-center gap-2 rounded-md px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-60 md:hidden"
+          >
+            <LogOut className="size-4" aria-hidden />
+            Sign out
+          </button>
         </div>
 
         <nav aria-label="Main" className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-1 md:flex-col md:overflow-visible md:pb-0">

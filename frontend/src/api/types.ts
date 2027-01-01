@@ -67,6 +67,9 @@ export interface DocumentResponse {
   status: DocumentStatus;
   tenant_id: string;
   error_message: string | null;
+  /** PDF pages left out for having little or no text; `warning` says so in words. */
+  skipped_pages: number[];
+  warning: string | null;
   created_at: string;
 }
 
@@ -77,6 +80,8 @@ export interface DocumentUploadResponse extends DocumentResponse {
 export interface DocumentChunkResponse {
   id: string;
   chunk_index: number;
+  page_number: number | null;
+  section: string | null;
   content: string;
   created_at: string;
 }
@@ -90,7 +95,25 @@ export interface SearchResultChunk {
   document_id: string;
   content: string;
   chunk_index: number;
+  page_number: number | null;
+  section: string | null;
   score: number;
+}
+
+/** A [Chunk N] reference in an answer, verified against the retrieved chunks. */
+export interface Citation {
+  number: number;
+  chunk_id: string;
+  document_id: string;
+  page_number: number | null;
+  section: string | null;
+  quote: string;
+}
+
+export interface CitationCheck {
+  citations: Citation[];
+  /** Cited chunk numbers that were never retrieved. */
+  invalid_citations: number[];
 }
 
 export interface SearchResponse {
@@ -99,7 +122,9 @@ export interface SearchResponse {
   results: SearchResultChunk[];
 }
 
-export interface RAGQueryResponse {
+export interface RAGQueryResponse extends CitationCheck {
+  /** Nothing relevant was found, so the LLM was not called. */
+  refused: boolean;
   query: string;
   answer: string;
   sources: SearchResultChunk[];
@@ -126,7 +151,8 @@ export interface ChatSessionDetailResponse extends ChatSessionResponse {
   messages: ChatMessageResponse[];
 }
 
-export interface ChatMessageResultResponse {
+export interface ChatMessageResultResponse extends CitationCheck {
+  refused: boolean;
   session_id: string;
   user_message: string;
   assistant_response: string;
@@ -160,4 +186,6 @@ export interface TenantUsageSummary {
 
 export interface ApiErrorBody {
   detail?: string | { msg: string }[] | unknown;
+  /** Sent with unexpected errors (500). */
+  request_id?: string;
 }

@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
@@ -16,9 +15,11 @@ from app.core.config import settings
 _engine: AsyncEngine | None = None
 
 
-def _ssl_connect_args() -> dict:
+def ssl_connect_args() -> dict:
     # Managed Postgres (Neon, RDS, ...) must be reached over TLS with a verified cert.
     return {"ssl": True} if settings.DB_REQUIRES_SSL else {}
+
+
 _sessionmaker: async_sessionmaker[AsyncSession] | None = None
 
 
@@ -28,7 +29,9 @@ def get_engine() -> AsyncEngine:
     if _engine is None:
         _engine = create_async_engine(
             settings.ASYNC_DATABASE_URI,
-            echo=settings.ENVIRONMENT == "development",
+            echo=settings.SQL_ECHO,
+            # Errors quote the parameters, i.e. question and document text.
+            hide_parameters=not settings.SQL_ECHO,
             pool_size=10,
             max_overflow=20,
             # Neon's proxy bridges autosuspend/resume transparently rather than
@@ -40,7 +43,7 @@ def get_engine() -> AsyncEngine:
             # instead, which protects against staleness without that per-request
             # tax.
             pool_recycle=300,
-            connect_args=_ssl_connect_args(),
+            connect_args=ssl_connect_args(),
         )
     return _engine
 
@@ -88,16 +91,17 @@ def create_scoped_sessionmaker() -> tuple[AsyncEngine, async_sessionmaker[AsyncS
 
     Pooled connections are bound to the event loop that created them, so a
     long-lived pooled engine cannot safely be reused across separate
-    `asyncio.run()` calls (each gets a fresh loop). Uses NullPool so no
-    connection outlives the single `async with` block it's used in.
+    `asyncio.run()` calls (each gets a fresh loop). Within one run the pool
+    does keep its connection, which saves a login per transaction.
 
     Caller owns the engine and MUST call `await engine.dispose()` when done.
     """
     engine = create_async_engine(
         settings.ASYNC_DATABASE_URI,
-        echo=settings.ENVIRONMENT == "development",
-        poolclass=NullPool,
-        connect_args=_ssl_connect_args(),
+        echo=settings.SQL_ECHO,
+        hide_parameters=not settings.SQL_ECHO,
+        pool_size=1,
+        connect_args=ssl_connect_args(),
     )
     sessionmaker = async_sessionmaker(
         bind=engine,

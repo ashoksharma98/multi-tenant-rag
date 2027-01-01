@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search, Sparkles, Square } from "lucide-react";
 import { searchApi } from "@/api/search";
 import { streamRagChat } from "@/api/rag";
-import type { SearchResultChunk } from "@/api/types";
+import type { CitationCheck, SearchResultChunk } from "@/api/types";
+import { AnswerText } from "@/components/chat/AnswerText";
+import { RefusedNote } from "@/components/chat/RefusedNote";
 import { SourceList } from "@/components/chat/SourceList";
+import { useDocumentTitles } from "@/components/documents/useDocumentTitles";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Select, Textarea } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
+import { formatLocation } from "@/lib/format";
 
 type Tab = "ask" | "search";
 
@@ -68,10 +72,13 @@ function TopKSelect({ id, value, onChange, max }: { id: string; value: number; o
 function AskPanel() {
   const queryClient = useQueryClient();
   const abortRef = useRef<AbortController | null>(null);
+  const listId = useId();
   const [query, setQuery] = useState("");
   const [topK, setTopK] = useState(5);
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<SearchResultChunk[]>([]);
+  const [check, setCheck] = useState<CitationCheck | null>(null);
+  const [refused, setRefused] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
@@ -88,6 +95,8 @@ function AskPanel() {
     abortRef.current = controller;
     setAnswer("");
     setSources([]);
+    setCheck(null);
+    setRefused(false);
     setError(null);
     setAsked(true);
     setStreaming(true);
@@ -98,6 +107,8 @@ function AskPanel() {
       {
         onSources: setSources,
         onToken: (t) => setAnswer((prev) => prev + t),
+        onCitations: setCheck,
+        onDone: (result) => setRefused(result.refused),
         onError: setError,
       },
       controller.signal
@@ -147,10 +158,15 @@ function AskPanel() {
         <Card>
           <CardBody>
             <p className="text-sm whitespace-pre-wrap text-slate-800" aria-live="polite">
-              {answer || (streaming ? "Thinking…" : "")}
+              {answer ? (
+                <AnswerText text={answer} listId={listId} sourceCount={sources.length} check={check} />
+              ) : (
+                streaming && "Thinking…"
+              )}
               {streaming && answer && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-slate-400 align-middle" />}
             </p>
-            {!streaming && <SourceList sources={sources} />}
+            {refused && <RefusedNote />}
+            {!streaming && <SourceList id={listId} sources={sources} check={check} />}
           </CardBody>
         </Card>
       )}
@@ -162,6 +178,8 @@ function SearchPanel() {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
   const [topK, setTopK] = useState(5);
+
+  const titles = useDocumentTitles();
 
   const search = useMutation({
     mutationFn: () => searchApi.search(query.trim(), topK),
@@ -219,12 +237,12 @@ function SearchPanel() {
                   <CardBody className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                       <span>
-                        #{i + 1} · segment {r.chunk_index + 1} ·{" "}
+                        #{i + 1} · {formatLocation(r)} ·{" "}
                         <Link to={`/documents/${r.document_id}`} className="text-brand-700 hover:underline">
-                          View document
+                          {titles.get(r.document_id) ?? "View document"}
                         </Link>
                       </span>
-                      <span title="Reciprocal Rank Fusion score">score {r.score.toFixed(4)}</span>
+                      <span title="Rank fusion score. If the server reranks results, their order can differ from this score.">score {r.score.toFixed(4)}</span>
                     </div>
                     <p className="text-sm whitespace-pre-wrap text-slate-700">{r.content}</p>
                   </CardBody>

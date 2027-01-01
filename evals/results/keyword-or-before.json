@@ -1,0 +1,341 @@
+{
+  "questions": 50,
+  "chunks": 75,
+  "embedding_model": "text-embedding-3-small",
+  "chunking": {
+    "chunker": "RecursiveTokenChunker",
+    "chunk_size": 500,
+    "chunk_overlap": 100
+  },
+  "metrics": {
+    "vector": {
+      "recall@1": 0.66,
+      "recall@3": 0.94,
+      "recall@5": 0.98,
+      "recall@10": 1.0,
+      "mrr": 0.8157
+    },
+    "keyword": {
+      "recall@1": 0.09,
+      "recall@3": 0.09,
+      "recall@5": 0.09,
+      "recall@10": 0.09,
+      "mrr": 0.1
+    },
+    "fused": {
+      "recall@1": 0.72,
+      "recall@3": 0.94,
+      "recall@5": 0.98,
+      "recall@10": 1.0,
+      "mrr": 0.8557
+    }
+  },
+  "ranks": {
+    "sabbatical": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "password-rotation": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "phishing": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "payroll-access": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "pentest-fix": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "status-page": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "rollback": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "oncall-pay": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "parcel-battery": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "freight-liability": {
+      "vector": 1,
+      "keyword": 1,
+      "fused": 1
+    },
+    "freight-hazmat": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "e417": {
+      "vector": 3,
+      "keyword": 1,
+      "fused": 1
+    },
+    "scanner-ip65": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "webhook-verify": {
+      "vector": 3,
+      "keyword": 0,
+      "fused": 3
+    },
+    "api-v1-end": {
+      "vector": 2,
+      "keyword": 0,
+      "fused": 2
+    },
+    "pension": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "work-abroad": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "home-chair": {
+      "vector": 1,
+      "keyword": 1,
+      "fused": 1
+    },
+    "express-late": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "leave-norway": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "leave-poland": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "sick-note-poland": {
+      "vector": 2,
+      "keyword": 0,
+      "fused": 2
+    },
+    "sick-pay-norway": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "parents-norway": {
+      "vector": 3,
+      "keyword": 0,
+      "fused": 3
+    },
+    "bereavement-poland": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "meals-2024": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "meals-2026": {
+      "vector": 2,
+      "keyword": 0,
+      "fused": 2
+    },
+    "mileage-compare": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "mileage-contractor": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "ex7": {
+      "vector": 3,
+      "keyword": 1,
+      "fused": 1
+    },
+    "tw150-frozen": {
+      "vector": 5,
+      "keyword": 0,
+      "fused": 5
+    },
+    "tw200-frozen": {
+      "vector": 2,
+      "keyword": 0,
+      "fused": 2
+    },
+    "tw150-memory": {
+      "vector": 4,
+      "keyword": 0,
+      "fused": 4
+    },
+    "beeps-compare": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "e412": {
+      "vector": 3,
+      "keyword": 1,
+      "fused": 1
+    },
+    "e507": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "e612": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "release-voice": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "release-encryption": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "api-v1-limit": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "api-v2-history": {
+      "vector": 2,
+      "keyword": 0,
+      "fused": 2
+    },
+    "api-v1-codes": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "intl-weight": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "intl-claim": {
+      "vector": 2,
+      "keyword": 0,
+      "fused": 2
+    },
+    "domestic-attempts": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "chilled-waiting": {
+      "vector": 2,
+      "keyword": 0,
+      "fused": 2
+    },
+    "chilled-cancel": {
+      "vector": 6,
+      "keyword": 0,
+      "fused": 6
+    },
+    "cold-speed": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "assembly-both": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    },
+    "contractor-notice": {
+      "vector": 1,
+      "keyword": 0,
+      "fused": 1
+    }
+  },
+  "missed_at_5": {
+    "vector": [
+      "chilled-cancel"
+    ],
+    "keyword": [
+      "sabbatical",
+      "password-rotation",
+      "phishing",
+      "payroll-access",
+      "pentest-fix",
+      "status-page",
+      "rollback",
+      "oncall-pay",
+      "parcel-battery",
+      "freight-hazmat",
+      "scanner-ip65",
+      "webhook-verify",
+      "api-v1-end",
+      "pension",
+      "work-abroad",
+      "home-chair",
+      "express-late",
+      "leave-norway",
+      "leave-poland",
+      "sick-note-poland",
+      "sick-pay-norway",
+      "parents-norway",
+      "bereavement-poland",
+      "meals-2024",
+      "meals-2026",
+      "mileage-compare",
+      "mileage-contractor",
+      "tw150-frozen",
+      "tw200-frozen",
+      "tw150-memory",
+      "beeps-compare",
+      "e507",
+      "e612",
+      "release-voice",
+      "release-encryption",
+      "api-v1-limit",
+      "api-v2-history",
+      "api-v1-codes",
+      "intl-weight",
+      "intl-claim",
+      "domestic-attempts",
+      "chilled-waiting",
+      "chilled-cancel",
+      "cold-speed",
+      "assembly-both",
+      "contractor-notice"
+    ],
+    "fused": [
+      "chilled-cancel"
+    ]
+  }
+}

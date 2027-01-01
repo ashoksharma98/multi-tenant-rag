@@ -1,0 +1,17 @@
+{
+  "model": "text-embedding-3-small",
+  "deployment": "text-embedding-3-small",
+  "dimensions": 1536,
+  "created_at": "2026-12-23T08:32:02+00:00",
+  "fingerprint": {
+    "chunking": {
+      "chunker": "RecursiveCharacterChunker",
+      "chunk_size": 500,
+      "chunk_overlap": 100
+    },
+    "chunk_count": 75,
+    "question_count": 58,
+    "chunks_sha256": "cbcf577ae8ce366feea723fd4847de2f9d092ea2b6f47112c25c55c321b911b4",
+    "questions_sha256": "35db4f7bde63bb9f40976a34e52951a734925f09a6a827c6a6c7ca4016b596a7"
+  }
+}

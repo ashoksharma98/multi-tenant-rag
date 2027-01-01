@@ -1,8 +1,6 @@
-import uuid
-from typing import List, Optional
 from pydantic import BaseModel, Field
 
-from app.schemas.search import SearchResultChunk
+from app.schemas.search import CitationResponse, SearchResultChunk
 
 
 class RAGQueryRequest(BaseModel):
@@ -14,4 +12,9 @@ class RAGQueryRequest(BaseModel):
 class RAGQueryResponse(BaseModel):
     query: str
     answer: str
-    sources: List[SearchResultChunk]
+    sources: list[SearchResultChunk]
+    citations: list[CitationResponse]
+    # Chunk numbers the model cited that were not retrieved; removed from the answer.
+    invalid_citations: list[int]
+    # True if retrieval was too weak to answer from, so the LLM was not called.
+    refused: bool

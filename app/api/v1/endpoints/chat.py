@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated, List
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
 
@@ -9,8 +9,8 @@ from app.api.dependencies import (
     get_embedding_service,
     get_llm_service,
 )
-from app.api.v1.common import chunks_to_results
-from app.core.rate_limit import ai_usage_rate_limit_dependencies
+from app.api.rate_limits import limit_ai_usage
+from app.api.v1.common import chunks_to_results, citations_to_response
 from app.models.user import User
 from app.schemas.chat import (
     ChatMessageRequest,
@@ -37,11 +37,11 @@ async def create_session(
     return ChatSessionResponse.model_validate(session)
 
 
-@router.get("/sessions", response_model=List[ChatSessionResponse])
+@router.get("/sessions", response_model=list[ChatSessionResponse])
 async def list_sessions(
     tenant_id: Annotated[uuid.UUID, Depends(get_current_tenant_id)],
     service: Annotated[ChatService, Depends(get_chat_service)],
-) -> List[ChatSessionResponse]:
+) -> list[ChatSessionResponse]:
     sessions = await service.list_sessions(tenant_id)
     return [ChatSessionResponse.model_validate(s) for s in sessions]
 
@@ -69,7 +69,7 @@ async def delete_session(
 @router.post(
     "/sessions/{session_id}/messages",
     response_model=ChatMessageResultResponse,
-    dependencies=[*ai_usage_rate_limit_dependencies(), Depends(require_credits)],
+    dependencies=[Depends(limit_ai_usage), Depends(require_credits)],
 )
 async def send_message(
     session_id: uuid.UUID,
@@ -80,7 +80,7 @@ async def send_message(
     llm: Annotated[BaseLLMService, Depends(get_llm_service)],
 ) -> ChatMessageResultResponse:
     """Grounded reply over the full conversation history; both turns are persisted."""
-    answer, chunks = await service.send_message(
+    answer, result = await service.send_message(
         tenant_id=user.tenant_id,
         user_id=user.id,
         session_id=session_id,
@@ -92,6 +92,9 @@ async def send_message(
     return ChatMessageResultResponse(
         session_id=session_id,
         user_message=payload.message,
-        assistant_response=answer,
-        sources=chunks_to_results(chunks),
+        assistant_response=answer.text,
+        sources=chunks_to_results(result.chunks),
+        citations=citations_to_response(answer),
+        invalid_citations=answer.invalid_citations,
+        refused=result.refused,
     )

@@ -1,0 +1,19 @@
+pgvector 0.8.6, k = 15, app role with row-level security
+
+Tenant with 60 chunks
+                                   rows  recall      ms  index
+exact                                15    1.00     1.5  tenant/none
+planner's choice                     15    1.00     1.1  tenant/none
+forced, ef_search=40 (default)        0    0.00     3.1  hnsw
+forced, ef_search=200                 0    0.00     6.5  hnsw
+forced, iterative strict_order       15    1.00    24.4  hnsw
+forced, iterative relaxed_order      15    1.00    28.7  hnsw
+
+Tenant with 2,500 chunks
+                                   rows  recall      ms  index
+exact                                15    1.00    33.0  tenant/none
+planner's choice                     15    1.00     2.6  hnsw
+forced, ef_search=40 (default)       15    1.00     2.9  hnsw
+forced, ef_search=200                15    1.00     5.5  hnsw
+forced, iterative strict_order       15    1.00     4.1  hnsw
+forced, iterative relaxed_order      15    1.00     3.3  hnsw

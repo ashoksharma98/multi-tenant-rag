@@ -4,6 +4,7 @@ import { FileText } from "lucide-react";
 import { documentsApi } from "@/api/documents";
 import { isInFlight, StatusBadge } from "@/components/documents/StatusBadge";
 import { UploadDropzone } from "@/components/documents/UploadDropzone";
+import { useRefreshUsage } from "@/components/documents/useRefreshUsage";
 import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -21,6 +22,8 @@ export function DocumentsPage() {
     // Poll only while something is still being processed.
     refetchInterval: (query) => (query.state.data?.some((d) => isInFlight(d.status)) ? 3000 : false),
   });
+
+  useRefreshUsage(documents?.filter((d) => isInFlight(d.status)).length ?? 0);
 
   const upload = useMutation({
     mutationFn: documentsApi.upload,
@@ -74,6 +77,7 @@ export function DocumentsPage() {
                     {doc.status === "failed" && doc.error_message && (
                       <p className="mt-0.5 text-xs text-red-600">{doc.error_message}</p>
                     )}
+                    {doc.warning && <p className="mt-0.5 text-xs text-amber-700">{doc.warning}</p>}
                   </td>
                   <td className="px-5 py-3 whitespace-nowrap text-slate-600">{formatBytes(doc.file_size_bytes)}</td>
                   <td className="px-5 py-3">

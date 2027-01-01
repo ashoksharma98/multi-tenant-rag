@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated, List
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -41,11 +41,11 @@ async def get_my_credits(
     )
 
 
-@router.get("/invites", response_model=List[PendingInviteResponse])
+@router.get("/invites", response_model=list[PendingInviteResponse])
 async def list_invites(
     admin: Annotated[User, Depends(require_admin)],
     service: Annotated[AuthService, Depends(get_tenant_auth_service)],
-) -> List[PendingInviteResponse]:
+) -> list[PendingInviteResponse]:
     rows = await service.list_invites(admin.tenant_id)
     results = []
     for invite, is_registered in rows:

@@ -1,14 +1,14 @@
 import uuid
 from datetime import datetime
-from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
-from app.models.chat import MessageRole
-from app.schemas.search import SearchResultChunk
+from app.models.chat import DEFAULT_TITLE, MessageRole
+from app.schemas.search import CitationResponse, SearchResultChunk
 
 
 class CreateSessionRequest(BaseModel):
-    title: Optional[str] = Field("New Conversation", max_length=255)
+    title: str | None = Field(DEFAULT_TITLE, max_length=255)
 
 
 class ChatSessionResponse(BaseModel):
@@ -33,7 +33,7 @@ class ChatMessageResponse(BaseModel):
 
 
 class ChatSessionDetailResponse(ChatSessionResponse):
-    messages: List[ChatMessageResponse] = []
+    messages: list[ChatMessageResponse] = []
 
 
 class ChatMessageRequest(BaseModel):
@@ -45,4 +45,9 @@ class ChatMessageResultResponse(BaseModel):
     session_id: uuid.UUID
     user_message: str
     assistant_response: str
-    sources: List[SearchResultChunk]
+    sources: list[SearchResultChunk]
+    citations: list[CitationResponse]
+    # Chunk numbers the model cited that were not retrieved; removed from the answer.
+    invalid_citations: list[int]
+    # True if retrieval was too weak to answer from, so the LLM was not called.
+    refused: bool
