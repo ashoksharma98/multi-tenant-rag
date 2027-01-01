@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { CitationCheck } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { parseAnswer, sourceElementId } from "@/lib/answer";
@@ -29,20 +30,25 @@ export function AnswerText({ text, listId, sourceCount, check }: AnswerTextProps
     return part.numbers.map((n) => {
       const exists = n >= 1 && n <= sourceCount;
       return (
-        <button
-          key={`${i}-${n}`}
-          type="button"
-          disabled={!exists}
-          onClick={() => showSource(listId, n)}
-          title={exists ? check?.citations.find((c) => c.number === n)?.quote : "This source does not exist"}
-          aria-label={exists ? `Show source ${n}` : `Source ${n} does not exist`}
-          className={cn(
-            "ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded px-1 align-text-top text-[0.6875rem] font-medium tabular-nums transition-colors duration-150",
-            exists ? "bg-mark text-ink hover:bg-ink hover:text-white" : "bg-caution-wash text-caution line-through"
-          )}
-        >
-          {n}
-        </button>
+        <Fragment key={`${i}-${n}`}>
+          {" "}
+          <button
+            type="button"
+            disabled={!exists}
+            onClick={() => showSource(listId, n)}
+            title={exists ? check?.citations.find((c) => c.number === n)?.quote : "This source does not exist"}
+            aria-label={exists ? `Show source ${n}` : `Source ${n} does not exist`}
+            className={cn(
+              "inline-block h-4 min-w-4 rounded px-1 text-center align-text-top text-[0.6875rem] leading-4 font-medium tabular-nums transition-colors duration-150",
+              exists ? "bg-mark text-ink hover:bg-ink hover:text-white" : "bg-caution-wash text-caution line-through"
+            )}
+          >
+            {/* Invisible, but copied: "A350-900 [2]" and not "A350-9002". */}
+            <span className="text-[0px]">[</span>
+            {n}
+            <span className="text-[0px]">]</span>
+          </button>
+        </Fragment>
       );
     });
   });
