@@ -48,7 +48,7 @@ The corpus is small and written for this project, so read these as checks of thi
 - Two layers of tenant isolation: queries filter by the tenant from the caller's signed JWT (never a client-supplied header), and Postgres **row-level security** enforces the same rule underneath, so a forgotten filter returns nothing instead of another tenant's data
 
 **Document Ingestion & RAG**
-- Upload PDF / TXT / Markdown documents per tenant
+- Upload PDF / TXT / Markdown documents per tenant; admins can delete them, along with their chunks, vectors and stored file
 - Async pipeline (Celery): extract text → chunk → embed → store, so uploads return immediately instead of blocking on LLM calls
 - **Repeatable ingestion**: a killed, retried or twice-delivered task still produces one set of chunks and one charge, tested by killing a worker process just before it commits
 - **Content-based deduplication** — SHA-256 hash of the file bytes, unique per tenant; re-uploading identical content reuses the existing document and does zero extra embedding work, with a race-safe insert path for concurrent duplicate uploads
@@ -76,7 +76,7 @@ The corpus is small and written for this project, so read these as checks of thi
 - JSON logs with request, tenant and user ids; optional OpenTelemetry traces across retrieval, LLM calls and the worker; estimated provider cost per tenant; `/health` and `/ready` (see [Observability](#observability))
 
 **Frontend**
-- React 19 + TypeScript SPA: Dashboard, Documents (upload/status/detail), persistent multi-session Chat, Explore (streaming Ask-AI + raw hybrid search), Team (invites), Usage Logs
+- React 19 + TypeScript SPA: Dashboard, Documents (upload/status/detail/delete), persistent multi-session Chat, Explore (streaming Ask-AI + raw hybrid search), Team (invites), Usage Logs
 - Minimal, consistent design system (Tailwind v4), typed API client with automatic refresh-token rotation and request de-duplication
 
 ## Architecture
@@ -217,7 +217,7 @@ All published ports are bound to `127.0.0.1`. The compose file is a development 
 
 ## API Overview
 
-All routes are prefixed with `/api/v1`. Full interactive documentation (request/response schemas, try-it-out) is served at `/docs` in development.
+All routes below are prefixed with `/api/v1`; `/health` and `/ready` are not. Full interactive documentation (request/response schemas, try-it-out) is served at `/docs` in development.
 
 | Router | Routes | Purpose |
 |---|---|---|
@@ -240,8 +240,8 @@ See [`.env.example`](.env.example) for the full list with descriptions. The esse
 | `RERANK_ENABLED` | No | Reorder results with a cross-encoder; needs an extra install step, see [Reranking](#reranking) |
 | `STORAGE_DIR` | No | Where uploaded files are kept (default `storage/`); the API and the worker must share it |
 | `REDIS_HOST` / `REDIS_PORT` | Yes | Celery broker + rate limiting + circuit breaker |
-| `GROQ_API_KEY` | One of these two | Chat LLM provider |
-| `AZURE_OPENAI_ENDPOINT` + `OPENAI_API_KEY` | required for embeddings | Also usable as a second chat provider for automatic failover |
+| `AZURE_OPENAI_ENDPOINT` + `OPENAI_API_KEY` | Yes | Embeddings; with `OPENAI_DEPLOYMENT_ID` also a chat provider |
+| `GROQ_API_KEY` | No | Chat provider tried first by default; with Azure as the fallback |
 | `LOG_FORMAT` | No | `json` (default) or `text` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | Turns tracing on, see [Observability](#observability) |
 | `MODEL_PRICES_USD_PER_1M` | No | Needed for cost estimates |
@@ -262,7 +262,7 @@ A few decisions worth calling out, since they're the actual substance of this pr
 - **The model is told which document each excerpt comes from.** Leaving this out was a real bug that only the answer evaluation revealed: search found the right passage, but two scanner manuals looked alike, so a question about one model got the other's instructions.
 - **Ingestion is safe to repeat.** Tasks are acknowledged only after the work, so a task whose worker dies is delivered again: within seconds if one worker process is killed, or after 15 to 17 minutes if the whole worker goes down. (Checked with the Linux image; the Windows `--pool=solo` worker did not pick such a task up again, so upload the file again there.) Chunks, status and credit charge are saved in one transaction, under a row lock and only if the document isn't completed yet, so each run saves everything or nothing. The charge also has a unique key per document in the ledger. Embedding calls repeated by a retry aren't billed to the tenant, but the provider does charge for them.
 - **Retries are bounded.** Temporary errors get 4 attempts in total, about 10, 20 and 40 seconds apart. Attempts are counted in the database, so a document that keeps crashing its worker is given up too. Permanent failures, such as a PDF without text, aren't retried. There is no separate dead-letter queue: failed documents keep their reason and file, and uploading the file again starts over. The same goes for a document that has been stuck for 15 minutes.
-- **The circuit breaker is centralized in Redis**, not in-process memory, so it's shared correctly across the API process and the Celery worker — a provider outage detected by one is immediately respected by the other.
+- **The circuit breaker is centralized in Redis**, not in-process memory, so every API process shares it: a provider outage detected by one is immediately respected by the others.
 - **Middleware ordering is deliberate.** CORS is registered *after* the rate-limit middleware so it ends up outermost (Starlette wraps in reverse of registration order) — a CORS preflight has to be answered before it can be rate-limited, otherwise a throttled client sees an opaque CORS failure instead of a real `429`.
 - **The auth dependency chain is a single query.** Validating "is this user active" and "is this tenant active" used to be two separate round trips on every authenticated request; they're now one joined query, cached per-request by FastAPI's dependency injection regardless of how many downstream dependencies need the result.
 - **Rate limits check the user before the tenant.** A request refused for its user doesn't count against the tenant, so one person hammering the API can't lock out their colleagues. The limits are 20 AI requests a minute per user, 60 per tenant, and 600 requests of any kind per tenant.
@@ -286,7 +286,7 @@ Deliberate simplifications, kept to make the project easy to follow:
 
 ## Testing
 
-The suite runs against a real Postgres (pgvector) and Redis in throwaway containers; only the paid embedding and LLM APIs are faked. It covers auth and refresh rotation, tenant isolation (through the API and directly against the database), ingestion (including killed and duplicated tasks), credits, retrieval, and LLM failover.
+The suite runs against a real Postgres (pgvector) and Redis in throwaway containers; only the paid embedding and LLM APIs are faked. It covers auth and refresh rotation, tenant isolation (through the API and directly against the database), ingestion (including killed and duplicated tasks), credits, rate limits, retrieval, prompt injection, logs and traces, migrations, and LLM failover.
 
 ```bash
 docker compose -f docker-compose.test.yml up -d --wait
@@ -297,7 +297,7 @@ Tests never read the database or API keys in your `.env`: they force their own l
 
 CI (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `main`: `ruff`, `mypy`, `pytest` with coverage, the retrieval regression check, the frontend build, and a Docker build. The tests include running every migration down and up again, and checking that the migrations match the models.
 
-`uv run pre-commit install` runs `ruff` and `mypy` before each commit, in the versions pinned by `uv.lock`.
+`uv run pre-commit install` runs `ruff` and `mypy` before each commit, in the versions pinned by `uv.lock`. The `Makefile` has shortcuts for the common commands, such as `make test`, `make lint`, `make migrate` and `make eval`.
 
 ## Retrieval Evaluation
 
@@ -398,7 +398,7 @@ uv run python -m evals.answers --run   # needs GROQ_API_KEY; continues if interr
 ## Deployment
 
 Backend and frontend are designed to be deployed on the same server behind a single reverse proxy:
-- The backend serves the API (containerized via the included `Dockerfile`)
+- The backend serves the API (containerized via the included `Dockerfile`: a two-stage build from locked dependencies that runs as an unprivileged user)
 - The frontend is built with `npm run build` (outputs static assets to `frontend/dist`) and served by the same reverse proxy, which also forwards `/api/*` to the backend — removing the need for `BACKEND_CORS_ORIGINS` in production entirely, since both are then same-origin
 - Redis and the Celery worker run as their own services (see `docker-compose.yml`)
 - Postgres is expected to be a managed instance (the project was developed against [Neon](https://neon.tech))
