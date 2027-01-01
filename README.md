@@ -2,12 +2,26 @@
 
 [![CI](https://github.com/ashoksharma98/multi-tenant-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/ashoksharma98/multi-tenant-rag/actions/workflows/ci.yml)
 
-A production-grade, multi-tenant **Retrieval-Augmented Generation (RAG) platform**: tenants upload documents, which are parsed, chunked, embedded, and made searchable; users then chat with an LLM that answers grounded in their own tenant's documents — with no cross-tenant data leakage, automatic LLM provider failover, usage-based credit billing, and a full React frontend on top.
+A multi-tenant **Retrieval-Augmented Generation (RAG) platform**: companies upload documents, and their users ask questions and get answers with citations, drawn only from their own company's files. Tenants are kept apart by Postgres row-level security, search combines vectors with full-text, LLM calls fail over between two providers, and usage is metered in credits. It comes with a React frontend.
 
-Built as an end-to-end systems project: async API design, background job processing, vector + full-text hybrid search, multi-provider LLM resilience, and a typed frontend consuming all of it — not a notebook or a single-file demo.
+It is a portfolio project, built to be checked: search and answer quality are measured on a labelled set, with the raw results committed, and what doesn't work yet is listed under [Known Limitations](#design-notes--known-limitations).
+
+## Results at a Glance
+
+| | Measured | How |
+|---|---|---|
+| Right passage in the top 5 | 98% (Recall@5), MRR 0.856 | [50 labelled questions](#retrieval-evaluation), checked in CI |
+| Answers judged correct | 46 of the 48 given, 2 refused | [LLM judge](#answer-evaluation), `gpt-oss-20b` |
+| Unanswerable questions refused | 8 of 8 | Same run |
+| Hidden instructions in documents obeyed | 5 of 16, or 9 of 16 without protection | Same run; not solved |
+| Keyword search, 40,000 chunks | 2,446 ms to 47 ms | [Query plans](evals/results/), single runs on a laptop |
+| Data of other tenants returned | None, even with the app's own filter left out | [Tests on the row-level security](tests/test_rls.py) |
+
+The corpus is small and written for this project, so read these as checks of this system, not as a forecast for other documents.
 
 ## Table of Contents
 
+- [Results at a Glance](#results-at-a-glance)
 - [Features](#features)
 - [Architecture](#architecture)
 - [Tech Stack](#tech-stack)
@@ -19,6 +33,8 @@ Built as an end-to-end systems project: async API design, background job process
 - [Design Notes & Known Limitations](#design-notes--known-limitations)
 - [Testing](#testing)
 - [Retrieval Evaluation](#retrieval-evaluation)
+- [Answer Evaluation](#answer-evaluation)
+- [Observability](#observability)
 - [Deployment](#deployment)
 - [License](#license)
 
@@ -60,47 +76,24 @@ Built as an end-to-end systems project: async API design, background job process
 - JSON logs with request, tenant and user ids; optional OpenTelemetry traces across retrieval, LLM calls and the worker; estimated provider cost per tenant; `/health` and `/ready` (see [Observability](#observability))
 
 **Frontend**
-- React 19 + TypeScript SPA covering every backend capability above: Dashboard, Documents (upload/status/detail), persistent multi-session Chat, Explore (streaming Ask-AI + raw hybrid search), Team (invites), Usage Logs
+- React 19 + TypeScript SPA: Dashboard, Documents (upload/status/detail), persistent multi-session Chat, Explore (streaming Ask-AI + raw hybrid search), Team (invites), Usage Logs
 - Minimal, consistent design system (Tailwind v4), typed API client with automatic refresh-token rotation and request de-duplication
 
 ## Architecture
 
-```
-                         ┌─────────────────────┐
-                         │   React SPA (Vite)   │
-                         │  TanStack Query, RHF  │
-                         └──────────┬───────────┘
-                                    │ /api/v1/* (JWT bearer)
-                                    ▼
-                         ┌─────────────────────┐
-                         │   FastAPI (async)    │
-                         │ CORS → rate limit →  │
-                         │   auth → route        │
-                         └───┬───────────┬──────┘
-                              │           │
-                 enqueue job  │           │ sync reads/writes
-                              ▼           ▼
-                    ┌──────────────┐  ┌─────────────────────┐
-                    │ Redis         │  │ PostgreSQL + pgvector│
-                    │ (broker,      │  │ tenants, users, docs, │
-                    │  rate limit,  │  │ chunks(vector), chat, │
-                    │  circuit      │  │ credits, usage logs   │
-                    │  breaker)     │  └─────────────────────┘
-                    └──────┬───────┘
-                           │
-                           ▼
-                 ┌──────────────────────┐
-                 │   Celery worker       │
-                 │ extract → chunk →     │
-                 │ embed → store         │
-                 └───────────┬──────────┘
-                             │
-                 ┌───────────┴────────────┐
-                 ▼                        ▼
-         ┌──────────────┐        ┌──────────────────┐
-         │ Groq (LLM)    │◄──────►│ Azure OpenAI       │
-         │               │ failover│ (LLM + embeddings) │
-         └──────────────┘        └──────────────────┘
+```mermaid
+flowchart TD
+    UI[React SPA] -->|"/api/v1, JWT"| API["FastAPI<br/>rate limits, auth, credits"]
+    API -->|"tenant set per transaction"| PG[("PostgreSQL + pgvector<br/>row-level security")]
+    API -->|"queue ingestion"| R[("Redis<br/>broker, rate limits,<br/>reservations, circuit breaker")]
+    API -->|"save upload"| FS[("Upload directory")]
+    R --> W["Celery worker<br/>extract, chunk, embed, store"]
+    FS --> W
+    W --> PG
+    W -->|"embed chunks"| AZ["Azure OpenAI"]
+    API -->|"embed questions"| AZ
+    API -->|"answers"| G["Groq"]
+    API -.->|"answers, if Groq fails"| AZ
 ```
 
 Uploads return as soon as the `Document` row is created (`202 Accepted`); the actual extract/chunk/embed work happens out-of-band in the Celery worker, with the frontend polling status until it settles. The file goes to a storage directory both processes share, and the task carries only ids.
@@ -139,6 +132,9 @@ app/
 └── tasks/                    # Celery task definitions
 
 alembic/versions/              # database migrations (chronological, one per feature)
+
+evals/                         # labelled questions, frozen embeddings, results
+tests/                         # against real Postgres and Redis
 
 frontend/
 ├── src/api/                   # typed fetch client + per-resource API wrappers
