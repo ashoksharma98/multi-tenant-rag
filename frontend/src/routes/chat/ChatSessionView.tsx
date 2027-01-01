@@ -6,6 +6,7 @@ import { chatApi } from "@/api/chat";
 import { ApiError } from "@/api/client";
 import type { ChatMessageResultResponse, ChatSessionDetailResponse } from "@/api/types";
 import { MessageBubble } from "@/components/chat/MessageBubble";
+import { AnswerText } from "@/components/chat/AnswerText";
 import { RefusedNote } from "@/components/chat/RefusedNote";
 import { SourceList } from "@/components/chat/SourceList";
 import { Alert } from "@/components/ui/Alert";
@@ -119,11 +120,22 @@ function SessionBody({ sessionId }: { sessionId: string }) {
           const result = results[i];
           return (
             <div key={m.id}>
-              <MessageBubble role={m.role}>{m.content}</MessageBubble>
+              <MessageBubble role={m.role}>
+                {m.role === "user" ? (
+                  m.content
+                ) : (
+                  <AnswerText
+                    text={m.content}
+                    listId={`reply-${i}`}
+                    sourceCount={result?.sources.length ?? 0}
+                    check={result ?? null}
+                  />
+                )}
+              </MessageBubble>
               {result && (
                 <div className="pl-11">
                   {result.refused && <RefusedNote />}
-                  <SourceList sources={result.sources} check={result} />
+                  <SourceList id={`reply-${i}`} sources={result.sources} check={result} />
                 </div>
               )}
             </div>
