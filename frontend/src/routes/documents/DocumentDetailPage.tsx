@@ -4,6 +4,7 @@ import { ArrowLeft, Trash2 } from "lucide-react";
 import { documentsApi } from "@/api/documents";
 import { ApiError } from "@/api/client";
 import { isInFlight, StatusBadge } from "@/components/documents/StatusBadge";
+import { useRefreshUsage } from "@/components/documents/useRefreshUsage";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -36,6 +37,8 @@ export function DocumentDetailPage() {
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 1,
     refetchInterval: (query) => (query.state.data && isInFlight(query.state.data.status) ? 3000 : false),
   });
+
+  useRefreshUsage(doc && isInFlight(doc.status) ? 1 : 0);
 
   const back = (
     <Link to="/documents" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
