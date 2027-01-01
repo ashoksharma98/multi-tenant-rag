@@ -5,10 +5,12 @@ import { documentsApi } from "@/api/documents";
 import { isInFlight, StatusBadge } from "@/components/documents/StatusBadge";
 import { UploadDropzone } from "@/components/documents/UploadDropzone";
 import { useRefreshUsage } from "@/components/documents/useRefreshUsage";
+import { Page } from "@/components/layout/Page";
 import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { FullPageSpinner } from "@/components/ui/Spinner";
+import { SkeletonRows } from "@/components/ui/Skeleton";
+import { Table, TableBody, TableHead, Td, Th } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
@@ -16,7 +18,7 @@ export function DocumentsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
 
-  const { data: documents, isLoading, error } = useQuery({
+  const { data: documents, error } = useQuery({
     queryKey: ["documents"],
     queryFn: documentsApi.list,
     // Poll only while something is still being processed.
@@ -28,68 +30,70 @@ export function DocumentsPage() {
   const upload = useMutation({
     mutationFn: documentsApi.upload,
     onSuccess: (doc) => {
-      if (doc.is_duplicate) toast.success(`"${doc.title}" was already uploaded - no new processing needed.`);
-      else toast.success(`"${doc.title}" uploaded. Processing has started.`);
+      if (doc.is_duplicate) toast.success(`"${doc.title}" is already in your documents.`);
+      else toast.success(`"${doc.title}" was added and is being processed.`);
       void queryClient.invalidateQueries({ queryKey: ["documents"] });
     },
     onError: (err) => toast.error(err.message),
   });
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">Documents</h1>
-        <p className="text-sm text-slate-500">Upload files to make them searchable and available to chat.</p>
-      </div>
-
+    <Page title="Documents" description="The files your workspace can search and ask questions about.">
       <UploadDropzone onFile={(f) => upload.mutate(f)} onReject={toast.error} uploading={upload.isPending} />
 
-      {isLoading ? (
-        <FullPageSpinner />
-      ) : error ? (
+      {error ? (
         <Alert>{error.message}</Alert>
-      ) : !documents || documents.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={FileText}
-            title="No documents yet"
-            description="Upload your first PDF, text or Markdown file to get started."
-          />
-        </Card>
       ) : (
-        <Card className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-400">
-              <tr>
-                <th className="px-5 py-3 font-medium">Name</th>
-                <th className="px-5 py-3 font-medium">Size</th>
-                <th className="px-5 py-3 font-medium">Status</th>
-                <th className="px-5 py-3 font-medium">Uploaded</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {documents.map((doc) => (
-                <tr key={doc.id}>
-                  <td className="max-w-xs px-5 py-3">
-                    <Link to={`/documents/${doc.id}`} className="block truncate font-medium text-brand-700 hover:underline">
-                      {doc.title}
-                    </Link>
-                    {doc.status === "failed" && doc.error_message && (
-                      <p className="mt-0.5 text-xs text-red-600">{doc.error_message}</p>
-                    )}
-                    {doc.warning && <p className="mt-0.5 text-xs text-amber-700">{doc.warning}</p>}
-                  </td>
-                  <td className="px-5 py-3 whitespace-nowrap text-slate-600">{formatBytes(doc.file_size_bytes)}</td>
-                  <td className="px-5 py-3">
-                    <StatusBadge status={doc.status} />
-                  </td>
-                  <td className="px-5 py-3 whitespace-nowrap text-slate-600">{formatDateTime(doc.created_at)}</td>
+        <Card className="overflow-hidden">
+          {!documents ? (
+            <SkeletonRows />
+          ) : documents.length === 0 ? (
+            <EmptyState
+              icon={FileText}
+              title="No documents yet"
+              description="Add a file above. It's ready for questions as soon as it has been processed."
+            />
+          ) : (
+            <Table>
+              <TableHead>
+                <tr>
+                  <Th>Name</Th>
+                  <Th>Status</Th>
+                  <Th className="hidden text-right sm:table-cell">Size</Th>
+                  <Th className="hidden text-right md:table-cell">Added</Th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </TableHead>
+              <TableBody>
+                {documents.map((doc) => (
+                  <tr key={doc.id} className="relative transition-colors hover:bg-canvas">
+                    <Td className="w-full max-w-0 min-w-40">
+                      {/* The link covers the whole row. */}
+                      <Link
+                        to={`/documents/${doc.id}`}
+                        title={doc.title}
+                        className="block truncate font-medium text-ink after:absolute after:inset-0"
+                      >
+                        {doc.title}
+                      </Link>
+                      {doc.status === "failed" && doc.error_message && (
+                        <p className="mt-0.5 text-[0.8125rem] text-critical">{doc.error_message}</p>
+                      )}
+                      {doc.warning && <p className="mt-0.5 text-[0.8125rem] text-caution">{doc.warning}</p>}
+                    </Td>
+                    <Td>
+                      <StatusBadge status={doc.status} />
+                    </Td>
+                    <Td className="hidden text-right whitespace-nowrap tabular-nums sm:table-cell">
+                      {formatBytes(doc.file_size_bytes)}
+                    </Td>
+                    <Td className="hidden text-right whitespace-nowrap md:table-cell">{formatDateTime(doc.created_at)}</Td>
+                  </tr>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </Card>
       )}
-    </div>
+    </Page>
   );
 }

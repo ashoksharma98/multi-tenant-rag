@@ -19,10 +19,12 @@ function showSource(listId: string, number: number) {
   element?.focus({ preventScroll: true });
 }
 
-/** An answer with **bold** and numbered citations. Everything is rendered as text, never as HTML. */
+const LIST_MARKER = /^([ \t]*)[-*] (?=\S)/gm;
+
+/** An answer with **bold**, bullets and numbered citations. Everything is rendered as text, never as HTML. */
 export function AnswerText({ text, listId, sourceCount, check }: AnswerTextProps) {
-  return parseAnswer(text).map((part, i) => {
-    if (part.type === "text") return part.bold ? <strong key={i}>{part.text}</strong> : <span key={i}>{part.text}</span>;
+  return parseAnswer(text.replace(LIST_MARKER, "$1• ")).map((part, i) => {
+    if (part.type === "text") return part.bold ? <strong key={i} className="font-semibold">{part.text}</strong> : <span key={i}>{part.text}</span>;
     if (sourceCount === 0) return null;
     return part.numbers.map((n) => {
       const exists = n >= 1 && n <= sourceCount;
@@ -35,8 +37,8 @@ export function AnswerText({ text, listId, sourceCount, check }: AnswerTextProps
           title={exists ? check?.citations.find((c) => c.number === n)?.quote : "This source does not exist"}
           aria-label={exists ? `Show source ${n}` : `Source ${n} does not exist`}
           className={cn(
-            "ml-1 rounded px-1 align-text-top text-[0.65rem] leading-4 font-semibold",
-            exists ? "bg-brand-50 text-brand-700 hover:bg-brand-100" : "bg-amber-100 text-amber-800 line-through"
+            "ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded px-1 align-text-top text-[0.6875rem] font-medium tabular-nums transition-colors duration-150",
+            exists ? "bg-mark text-ink hover:bg-ink hover:text-white" : "bg-caution-wash text-caution line-through"
           )}
         >
           {n}

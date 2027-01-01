@@ -110,6 +110,7 @@ Uploads return as soon as the `Document` row is created (`202 Accepted`); the ac
 | LLM / Embeddings | Groq SDK, Azure OpenAI SDK |
 | Document parsing | pypdf, tiktoken for token counting |
 | Frontend | React 19, TypeScript, Vite |
+| Frontend UI | Tailwind CSS v4 with its own small palette, Radix primitives, Geist (self-hosted) |
 | Frontend state | TanStack Query (server state), Zustand (auth state) |
 | Frontend forms | react-hook-form + zod |
 | Styling | Tailwind CSS v4 |

@@ -8,7 +8,7 @@ import { authApi } from "@/api/auth";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Input";
+import { Field, Input, PasswordInput } from "@/components/ui/Input";
 import { useAuthStore } from "@/store/authStore";
 
 const schema = z.object({
@@ -51,21 +51,21 @@ export function LoginPage() {
       footer={
         <>
           New here?{" "}
-          <Link to="/signup" className="font-medium text-brand-600 hover:underline">
+          <Link to="/signup" className="font-medium text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink">
             Create a workspace
           </Link>
         </>
       }
     >
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
         {serverError && <Alert>{serverError}</Alert>}
         <Field label="Email" error={errors.email?.message}>
           {(p) => <Input type="email" autoComplete="email" {...p} {...register("email")} />}
         </Field>
         <Field label="Password" error={errors.password?.message}>
-          {(p) => <Input type="password" autoComplete="current-password" {...p} {...register("password")} />}
+          {(p) => <PasswordInput autoComplete="current-password" {...p} {...register("password")} />}
         </Field>
-        <Button type="submit" loading={isSubmitting} className="w-full">
+        <Button type="submit" loading={isSubmitting} className="h-10 w-full">
           Sign in
         </Button>
       </form>

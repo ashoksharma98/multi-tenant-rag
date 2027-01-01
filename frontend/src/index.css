@@ -1,43 +1,172 @@
 @import "tailwindcss";
 
 /*
- * Centralized design tokens. Every screen is built from these + the
- * primitives in src/components/ui -- components never hardcode a raw
- * Tailwind color like "blue-600" directly, they reach for "brand-600".
- * Re-theming later (e.g. blue -> green) means editing these values once.
+ * The design system: ink on off-white. These are the only colors in the app
+ * (Tailwind's own palette is switched off), so a screen can't drift from them.
+ * Color carries meaning only: status, and the highlighter behind cited quotes.
  */
 @theme {
-  --color-brand-50: #eff6ff;
-  --color-brand-100: #dbeafe;
-  --color-brand-200: #bfdbfe;
-  --color-brand-300: #93c5fd;
-  --color-brand-400: #60a5fa;
-  --color-brand-500: #3b82f6;
-  --color-brand-600: #2563eb;
-  --color-brand-700: #1d4ed8;
-  --color-brand-800: #1e40af;
-  --color-brand-900: #1e3a8a;
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-canvas: #f7f7f5; /* page */
+  --color-surface: #ffffff; /* cards, fields, menus */
+  --color-wash: #efefec; /* hover, selected, quiet fills */
+  --color-line: #e5e5df;
+  --color-line-strong: #cfcfc8;
+  --color-ink: #181817;
+  --color-ink-hover: #33332f;
+  --color-ink-soft: #52524d; /* secondary text */
+  --color-ink-faint: #6b6b65; /* labels and hints; still 4.5:1 on the canvas */
+  --color-positive: #2c6a49;
+  --color-positive-wash: #e8f1eb;
+  --color-caution: #865710;
+  --color-caution-wash: #f8f0df;
+  --color-critical: #ab2f26;
+  --color-critical-hover: #912720;
+  --color-critical-wash: #f9ebe9;
+  --color-mark: #fbeeb4; /* cited quotes */
 
-  --font-sans: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+
+  --shadow-overlay: 0 1px 2px rgb(24 24 23 / 0.05), 0 12px 32px -8px rgb(24 24 23 / 0.18);
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --animate-rise: rise 360ms var(--ease-out) backwards;
+  --animate-fade-in: fade-in 180ms ease-out backwards;
+  --animate-fade-out: fade-out 140ms ease-in forwards;
+  --animate-pop-in: pop-in 200ms var(--ease-out) backwards;
+  --animate-pop-out: pop-out 130ms ease-in forwards;
+  --animate-drawer-in: drawer-in 280ms var(--ease-out) backwards;
+  --animate-drawer-out: drawer-out 200ms ease-in forwards;
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-slide: slide 1.3s ease-in-out infinite;
+  --animate-highlight: highlight 700ms var(--ease-out) backwards;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  @keyframes pop-out {
+    to {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  @keyframes drawer-in {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+  @keyframes drawer-out {
+    to {
+      transform: translateX(-100%);
+    }
+  }
+  @keyframes breathe {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  @keyframes slide {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+  @keyframes highlight {
+    from {
+      background-size: 0 100%;
+    }
+  }
 }
 
 :root {
   color-scheme: light;
+  interpolate-size: allow-keywords; /* lets <details> animate to its natural height */
 }
 
-html,
-body,
-#root {
-  height: 100%;
+/* In the base layer, so that utilities such as focus:outline-none can override it. */
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-canvas font-sans text-sm text-ink antialiased;
+  }
+
+  ::selection {
+    background: var(--color-ink);
+    color: var(--color-white);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
 }
 
-body {
-  @apply bg-slate-50 text-slate-900 antialiased;
-  font-family: var(--font-sans);
+/* A cited quote, drawn like a highlighter stroke. */
+@utility marked {
+  background: linear-gradient(var(--color-mark), var(--color-mark)) no-repeat 0 0 / 100% 100%;
+  box-decoration-break: clone;
+  border-radius: 2px;
+  padding: 1px 2px;
 }
 
-/* Calmer default focus ring than the browser's, still clearly visible. */
-:focus-visible {
-  outline: 2px solid var(--color-brand-500);
-  outline-offset: 1px;
+details::details-content {
+  height: 0;
+  overflow: clip;
+  transition:
+    height 240ms var(--ease-out),
+    content-visibility 240ms allow-discrete;
+}
+details[open]::details-content {
+  height: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::details-content {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
 }

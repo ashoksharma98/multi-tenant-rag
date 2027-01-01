@@ -1,71 +1,50 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search, Sparkles, Square } from "lucide-react";
+import { Tabs } from "radix-ui";
+import { Search } from "lucide-react";
 import { searchApi } from "@/api/search";
 import { streamRagChat } from "@/api/rag";
 import type { CitationCheck, SearchResultChunk } from "@/api/types";
+import { AnswerBlock, Thinking } from "@/components/chat/Messages";
 import { AnswerText } from "@/components/chat/AnswerText";
+import { Composer } from "@/components/chat/Composer";
 import { RefusedNote } from "@/components/chat/RefusedNote";
 import { SourceList } from "@/components/chat/SourceList";
 import { useDocumentTitles } from "@/components/documents/useDocumentTitles";
+import { Page } from "@/components/layout/Page";
 import { Alert } from "@/components/ui/Alert";
-import { Button } from "@/components/ui/Button";
 import { Card, CardBody } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Field, Select, Textarea } from "@/components/ui/Input";
-import { cn } from "@/lib/cn";
+import { NumberSelect } from "@/components/ui/Select";
 import { formatLocation } from "@/lib/format";
 
-type Tab = "ask" | "search";
+const upTo = (max: number) => Array.from({ length: max }, (_, i) => i + 1);
+
+const tabClasses =
+  "relative h-10 text-ink-soft transition-colors hover:text-ink data-[state=active]:font-medium data-[state=active]:text-ink " +
+  "after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:scale-x-0 after:bg-ink after:transition-transform after:duration-250 after:ease-out data-[state=active]:after:scale-x-100";
 
 export function ExplorePage() {
-  const [tab, setTab] = useState<Tab>("ask");
-
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">Explore</h1>
-        <p className="text-sm text-slate-500">Ask a one-off question, or inspect raw search results.</p>
-      </div>
-
-      <div role="tablist" aria-label="Explore mode" className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-        {(
-          [
-            ["ask", "Ask AI", Sparkles],
-            ["search", "Search", Search],
-          ] as const
-        ).map(([key, label, Icon]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium",
-              tab === key ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100"
-            )}
-          >
-            <Icon className="size-4" aria-hidden /> {label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "ask" ? <AskPanel /> : <SearchPanel />}
-    </div>
-  );
-}
-
-function TopKSelect({ id, value, onChange, max }: { id: string; value: number; onChange: (n: number) => void; max: number }) {
-  return (
-    <Select id={id} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-24">
-      {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
-        <option key={n} value={n}>
-          {n}
-        </option>
-      ))}
-    </Select>
+    <Page title="Explore" description="Ask a single question, or search the text of your documents.">
+      <Tabs.Root defaultValue="ask">
+        <Tabs.List aria-label="Explore mode" className="mb-6 flex gap-6 border-b border-line">
+          <Tabs.Trigger value="ask" className={tabClasses}>
+            Ask
+          </Tabs.Trigger>
+          <Tabs.Trigger value="search" className={tabClasses}>
+            Search
+          </Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content value="ask" className="animate-fade-in focus:outline-none">
+          <AskPanel />
+        </Tabs.Content>
+        <Tabs.Content value="search" className="animate-fade-in focus:outline-none">
+          <SearchPanel />
+        </Tabs.Content>
+      </Tabs.Root>
+    </Page>
   );
 }
 
@@ -86,11 +65,7 @@ function AskPanel() {
   // Cancel any in-flight stream if the user navigates away.
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  async function ask(e: FormEvent) {
-    e.preventDefault();
-    const text = query.trim();
-    if (!text || streaming) return;
-
+  async function ask(text: string) {
     const controller = new AbortController();
     abortRef.current = controller;
     setAnswer("");
@@ -120,51 +95,37 @@ function AskPanel() {
   }
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardBody>
-          <form onSubmit={ask} className="space-y-4">
-            <Field label="Question">
-              {(p) => (
-                <Textarea
-                  {...p}
-                  rows={3}
-                  maxLength={4000}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="What would you like to know about your documents?"
-                />
-              )}
-            </Field>
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <Field label="Sources to retrieve">{(p) => <TopKSelect id={p.id} value={topK} onChange={setTopK} max={10} />}</Field>
-              {streaming ? (
-                <Button variant="secondary" onClick={() => abortRef.current?.abort()}>
-                  <Square className="size-3.5" aria-hidden /> Stop
-                </Button>
-              ) : (
-                <Button type="submit" disabled={!query.trim()}>
-                  <Sparkles className="size-4" aria-hidden /> Ask
-                </Button>
-              )}
-            </div>
-          </form>
-        </CardBody>
-      </Card>
+    <div className="space-y-6">
+      <Composer
+        label="Question"
+        placeholder="Ask about your documents"
+        maxLength={4000}
+        value={query}
+        onChange={setQuery}
+        onSubmit={(text) => void ask(text)}
+        busy={streaming}
+        onStop={() => abortRef.current?.abort()}
+        submitLabel="Ask"
+        options={<NumberSelect label="Sources" value={topK} options={upTo(10)} onChange={setTopK} />}
+      />
 
       {error && <Alert>{error}</Alert>}
 
       {asked && !error && (
-        <Card>
+        <Card className="animate-rise">
           <CardBody>
-            <p className="text-sm whitespace-pre-wrap text-slate-800" aria-live="polite">
+            <div aria-live="polite">
               {answer ? (
-                <AnswerText text={answer} listId={listId} sourceCount={sources.length} check={check} />
+                <AnswerBlock>
+                  <AnswerText text={answer} listId={listId} sourceCount={sources.length} check={check} />
+                  {streaming && <span className="ml-1 inline-block h-4 w-0.5 animate-breathe bg-ink align-text-bottom" />}
+                </AnswerBlock>
+              ) : streaming ? (
+                <Thinking />
               ) : (
-                streaming && "Thinking…"
+                <p className="text-ink-soft">Stopped before the answer started.</p>
               )}
-              {streaming && answer && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-slate-400 align-middle" />}
-            </p>
+            </div>
             {refused && <RefusedNote />}
             {!streaming && <SourceList id={listId} sources={sources} check={check} />}
           </CardBody>
@@ -182,7 +143,7 @@ function SearchPanel() {
   const titles = useDocumentTitles();
 
   const search = useMutation({
-    mutationFn: () => searchApi.search(query.trim(), topK),
+    mutationFn: (text: string) => searchApi.search(text, topK),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["tenant", "credits"] });
       void queryClient.invalidateQueries({ queryKey: ["analytics"] });
@@ -190,67 +151,53 @@ function SearchPanel() {
   });
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardBody>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (query.trim()) search.mutate();
-            }}
-            className="space-y-4"
-          >
-            <Field label="Search query">
-              {(p) => (
-                <Textarea
-                  {...p}
-                  rows={2}
-                  maxLength={1000}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Keywords or a natural-language phrase"
-                />
-              )}
-            </Field>
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <Field label="Results">{(p) => <TopKSelect id={p.id} value={topK} onChange={setTopK} max={20} />}</Field>
-              <Button type="submit" loading={search.isPending} disabled={!query.trim()}>
-                <Search className="size-4" aria-hidden /> Search
-              </Button>
-            </div>
-          </form>
-        </CardBody>
-      </Card>
+    <div className="space-y-6">
+      <Composer
+        label="Search query"
+        placeholder="Search by keyword or phrase"
+        maxLength={1000}
+        value={query}
+        onChange={setQuery}
+        onSubmit={(text) => search.mutate(text)}
+        busy={search.isPending}
+        submitLabel="Search"
+        options={<NumberSelect label="Results" value={topK} options={upTo(20)} onChange={setTopK} />}
+      />
 
       {search.error && <Alert>{search.error.message}</Alert>}
 
-      {search.data &&
-        (search.data.results.length === 0 ? (
-          <Card>
-            <EmptyState icon={Search} title="No matches" description="Try different keywords, or upload more documents." />
-          </Card>
-        ) : (
-          <ol className="space-y-3">
-            {search.data.results.map((r, i) => (
-              <li key={r.chunk_id}>
-                <Card>
-                  <CardBody className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                      <span>
-                        #{i + 1} · {formatLocation(r)} ·{" "}
-                        <Link to={`/documents/${r.document_id}`} className="text-brand-700 hover:underline">
+      {search.data && (
+        <Card className="animate-rise overflow-hidden">
+          {search.data.results.length === 0 ? (
+            <EmptyState icon={Search} title="No matches" description="Try other words, or add more documents." />
+          ) : (
+            <ol className="divide-y divide-line">
+              {search.data.results.map((r, i) => (
+                <li key={r.chunk_id} className="flex gap-4 px-5 py-4">
+                  <span className="w-5 shrink-0 text-right font-medium text-ink tabular-nums">{i + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap justify-between gap-x-4 text-[0.8125rem] text-ink-faint">
+                      <span className="min-w-0 break-words">
+                        <Link to={`/documents/${r.document_id}`} className="font-medium text-ink underline-offset-4 hover:underline">
                           {titles.get(r.document_id) ?? "View document"}
                         </Link>
+                        , {formatLocation(r)}
                       </span>
-                      <span title="Rank fusion score. If the server reranks results, their order can differ from this score.">score {r.score.toFixed(4)}</span>
+                      <span
+                        className="tabular-nums"
+                        title="How highly the result ranked. If the server reranks results, their order can differ from this score."
+                      >
+                        Score {r.score.toFixed(4)}
+                      </span>
                     </div>
-                    <p className="text-sm whitespace-pre-wrap text-slate-700">{r.content}</p>
-                  </CardBody>
-                </Card>
-              </li>
-            ))}
-          </ol>
-        ))}
+                    <p className="mt-1.5 max-w-prose leading-relaxed break-words whitespace-pre-wrap text-ink-soft">{r.content}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

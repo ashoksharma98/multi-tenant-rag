@@ -8,7 +8,7 @@ import { authApi } from "@/api/auth";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Input";
+import { Field, Input, PasswordInput } from "@/components/ui/Input";
 import { useAuthStore } from "@/store/authStore";
 
 const byteLength = (s: string) => new TextEncoder().encode(s).length;
@@ -59,13 +59,13 @@ export function AcceptInvitePage() {
       footer={
         <>
           Already have an account?{" "}
-          <Link to="/login" className="font-medium text-brand-600 hover:underline">
+          <Link to="/login" className="font-medium text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink">
             Sign in
           </Link>
         </>
       }
     >
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
         {serverError && <Alert>{serverError}</Alert>}
         <Field label="Invite token" error={errors.invite_token?.message}>
           {(p) => <Input autoComplete="off" spellCheck={false} {...p} {...register("invite_token")} />}
@@ -74,9 +74,9 @@ export function AcceptInvitePage() {
           {(p) => <Input autoComplete="name" {...p} {...register("full_name")} />}
         </Field>
         <Field label="Password" error={errors.password?.message} hint="At least 8 characters.">
-          {(p) => <Input type="password" autoComplete="new-password" {...p} {...register("password")} />}
+          {(p) => <PasswordInput autoComplete="new-password" {...p} {...register("password")} />}
         </Field>
-        <Button type="submit" loading={isSubmitting} className="w-full">
+        <Button type="submit" loading={isSubmitting} className="h-10 w-full">
           Accept invitation
         </Button>
       </form>
