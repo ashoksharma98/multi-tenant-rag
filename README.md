@@ -383,6 +383,7 @@ uv run python -m evals.answers         # estimate of calls and tokens only
 uv run python -m evals.answers --run   # needs GROQ_API_KEY; continues if interrupted
 ```
 
+- **These answers were written with an earlier prompt.** It asked for "concise, direct" answers, which came out curt. The current one asks for natural, full sentences and for saying what is missing. The evaluation hasn't been rerun with it yet, so the figures may differ.
 - **The columns are different models**, because of a daily quota, so they are not a clean before and after. The full set hasn't been rerun on `gpt-oss-120b`, the app's default, since the fix.
 - **The judge is a model too.** It called "Spain is in the EEA" unsupported, and passed answers about the wrong scanner as supported, before it was shown document names. An AI assistant compared 12 random verdicts with the sources and agreed with them, apart from that strict one; no person has reviewed them yet. Every answer and verdict is in [`evals/results/`](evals/results/).
 - **The fix was found and measured on the same questions**, each asked once, so expect lower numbers on other documents.
