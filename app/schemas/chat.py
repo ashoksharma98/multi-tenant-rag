@@ -3,12 +3,12 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.models.chat import MessageRole
+from app.models.chat import DEFAULT_TITLE, MessageRole
 from app.schemas.search import CitationResponse, SearchResultChunk
 
 
 class CreateSessionRequest(BaseModel):
-    title: str | None = Field("New Conversation", max_length=255)
+    title: str | None = Field(DEFAULT_TITLE, max_length=255)
 
 
 class ChatSessionResponse(BaseModel):

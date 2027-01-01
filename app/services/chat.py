@@ -3,18 +3,28 @@ import uuid
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import get_tenant_db
 from app.core.tokens import count_text_tokens
-from app.models.chat import ChatMessage, ChatSession, MessageRole
+from app.models.chat import DEFAULT_TITLE, ChatMessage, ChatSession, MessageRole
 from app.services.citations import CitedAnswer, resolve_citations, strip_citations
 from app.services.credits import CreditService
 from app.services.embedding import BaseEmbeddingService
 from app.services.llm import BaseLLMService
 from app.services.rag import RAGResult, RAGService
+
+_MAX_TITLE = 60
+
+
+def title_from_question(question: str) -> str:
+    """The question on one line, cut at a word if it is long."""
+    title = " ".join(question.split())
+    if len(title) > _MAX_TITLE:
+        title = title[: _MAX_TITLE - 1].rsplit(" ", 1)[0] + "…"
+    return title or DEFAULT_TITLE
 
 
 class ChatService:
@@ -25,7 +35,7 @@ class ChatService:
         self.db = db
 
     async def create_session(self, tenant_id: uuid.UUID, title: str | None) -> ChatSession:
-        session = ChatSession(title=title or "New Conversation", tenant_id=tenant_id)
+        session = ChatSession(title=title or DEFAULT_TITLE, tenant_id=tenant_id)
         self.db.add(session)
         await self.db.commit()
         await self.db.refresh(session)
@@ -125,6 +135,18 @@ class ChatService:
                     content=cited.text,
                 ),
             ]
+        )
+        # Name the chat after its first question, unless it was given a title.
+        await self.db.execute(
+            update(ChatSession)
+            .where(
+                ChatSession.id == session_id,
+                ChatSession.tenant_id == tenant_id,
+                ChatSession.title == DEFAULT_TITLE,
+            )
+            .values(
+                title=title_from_question(chat_history[0]["content"] if chat_history else message)
+            )
         )
         await self.db.commit()
 

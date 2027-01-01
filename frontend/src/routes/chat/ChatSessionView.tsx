@@ -41,6 +41,10 @@ function SessionBody({ sessionId }: { sessionId: string }) {
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 1,
   });
 
+  // The server names a chat after its first question. The list is reloaded after every reply.
+  const { data: sessions } = useQuery({ queryKey: ["chat", "sessions"], queryFn: chatApi.listSessions });
+  const title = sessions?.find((s) => s.id === sessionId)?.title ?? session?.title;
+
   const send = useMutation({
     mutationFn: (message: string) => chatApi.sendMessage(sessionId, message),
     onMutate: (message) => setPendingMessage(message),
@@ -109,7 +113,7 @@ function SessionBody({ sessionId }: { sessionId: string }) {
   return (
     <div className="flex h-full max-h-[calc(100vh-8rem)] min-h-[32rem] flex-col">
       <header className="border-b border-slate-200 bg-white px-4 py-3">
-        <h1 className="truncate text-sm font-semibold text-slate-900">{session.title}</h1>
+        <h1 className="truncate text-sm font-semibold text-slate-900">{title}</h1>
       </header>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">

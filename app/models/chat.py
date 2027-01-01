@@ -9,6 +9,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
+DEFAULT_TITLE = "New Conversation"
+
 
 class MessageRole(str, enum.Enum):
     USER = "user"
@@ -19,7 +21,7 @@ class ChatSession(Base):
     __tablename__ = "chat_sessions"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    title: Mapped[str] = mapped_column(String(255), nullable=False, default="New Conversation")
+    title: Mapped[str] = mapped_column(String(255), nullable=False, default=DEFAULT_TITLE)
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
