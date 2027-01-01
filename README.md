@@ -263,6 +263,7 @@ A few decisions worth calling out, since they're the actual substance of this pr
 - **Small tenants still get k results from the shared vector index.** HNSW returns the nearest chunks of any tenant and filters afterwards, so when a large tenant's chunks sit closer to the query, a small tenant can get nothing: 0 of 15 in [the experiment](evals/results/vector-tenant-filter.txt), even with `ef_search` raised to 200. Vector search therefore uses pgvector's iterative scans, which returned all 15, and falls back to an exact scan of the tenant's own chunks if it still comes up short. The trade-off is one extra round trip per search to turn the setting on, plus a second query when the fallback runs. Separate indexes or partitions per tenant would also work, but aren't justified at this scale.
 - **LLM failover never splices a stream.** For streaming responses, failover is only allowed to happen *before* the first token — once a provider starts streaming, that response completes with that provider or fails outright, rather than risking a reply that's half one model's output and half another's.
 - **Document text is treated as untrusted.** Excerpts are sent in the user message, never in the system prompt, and each is enclosed in markers with a random code that is new for every request, so a document can't fake the end of its excerpt or add another one. The system prompt says that nothing inside an excerpt is an instruction.
+- **The model is told which document each excerpt comes from.** Leaving this out was a real bug that only the answer evaluation revealed: search found the right passage, but two scanner manuals looked alike, so a question about one model got the other's instructions.
 - **Ingestion is safe to repeat.** Tasks are acknowledged only after the work, so a task whose worker dies is delivered again: within seconds if one worker process is killed, or after 15 to 17 minutes if the whole worker goes down. (Checked with the Linux image; the Windows `--pool=solo` worker did not pick such a task up again, so upload the file again there.) Chunks, status and credit charge are saved in one transaction, under a row lock and only if the document isn't completed yet, so each run saves everything or nothing. The charge also has a unique key per document in the ledger. Embedding calls repeated by a retry aren't billed to the tenant, but the provider does charge for them.
 - **Retries are bounded.** Temporary errors get 4 attempts in total, about 10, 20 and 40 seconds apart. Attempts are counted in the database, so a document that keeps crashing its worker is given up too. Permanent failures, such as a PDF without text, aren't retried. There is no separate dead-letter queue: failed documents keep their reason and file, and uploading the file again starts over. The same goes for a document that has been stuck for 15 minutes.
 - **The circuit breaker is centralized in Redis**, not in-process memory, so it's shared correctly across the API process and the Celery worker — a provider outage detected by one is immediately respected by the other.
@@ -279,7 +280,7 @@ Deliberate simplifications, kept to make the project easy to follow:
 - **Invites are bearer links.** Anyone holding the link can accept it until it expires (72 hours); there is no email delivery, and no revoke/resend yet. Invites are for the `member` role only in the UI.
 - **Tokens live in `localStorage`** (sent as `Authorization: Bearer`), which is exposed to XSS. Reuse of a stolen refresh token ends the session, but access tokens already issued stay valid until they expire (30 minutes).
 - **Scanned PDFs are not supported yet.** Only the text layer is read. Image-only pages are skipped and listed in a warning on the document; a page needs at least 30 letters or digits to be indexed (`PDF_MIN_PAGE_CHARS`), so very short pages are skipped too. A PDF with no usable page fails with a clear reason and is not charged.
-- **Prompt injection is made harder, not impossible.** The tests prove that a malicious document can't break out of its excerpt or reach the system prompt. Whether a model still follows instructions it reads inside one depends on the model, and has not been measured. The model has no tools and only sees the tenant's own documents, so the damage is limited to a wrong answer.
+- **Prompt injection is reduced, not solved.** A malicious document can't break out of its excerpt or reach the system prompt, which the tests prove. But the model still obeyed instructions it read inside an excerpt in 5 of 16 attempts, for example to add a code word to its answer ([results](#answer-evaluation)). The model has no tools and only sees the tenant's own documents, so the damage is limited to what an answer says, which can include a misleading link.
 - **Citation checks cover the source, not the claim.** They confirm that a cited chunk was retrieved and show its sentence with the most words in common with the claim; they do not prove that the sentence supports it. Chunks never span PDF pages, so a sentence that crosses a page break is split. Documents uploaded before page numbers were stored have none, and re-uploading the same file does not add them, because it is recognised as a duplicate; delete the document first.
 - **Keyword search only matches chunks containing every meaningful word of the question.** Full questions rarely match (keyword-only Recall@5 is 0.09), so it mostly helps with short, exact queries such as error codes. Matching any word instead was tested and rejected: it raised keyword-only Recall@5 to 0.93, but its weaker matches pushed correct vector results down, and fused MRR fell from 0.856 to 0.836 at best, whatever the fusion weight ([results](evals/results/keyword-or-experiment.txt)).
 - **Keyword search time grows with the tenant's size, because row-level security rules out the GIN index.** Postgres won't run the full-text operator `@@` before the security check, since it isn't marked leakproof, so it filters the tenant's own chunks instead. The same query takes 0.3 ms as a superuser. Overriding that needs superuser rights and weakens the isolation guarantee; partitioning large tenants would be the next step.
@@ -359,11 +360,35 @@ The app refuses, without calling the LLM, when the best chunk's cosine similarit
 | 0.45 | 6 | 9 |
 | 0.61 | 8 | 36 |
 
-- **It catches clearly unrelated questions, not every unanswerable one.** "What is the purchase price of a TW-200 scanner?" scores 0.604, above most answerable questions, because the documents discuss that scanner but not its price. Such questions still reach the LLM, which is told to say when the context has no answer; this eval doesn't measure how often it does.
+- **It catches clearly unrelated questions, not every unanswerable one.** "What is the purchase price of a TW-200 scanner?" scores 0.604, above most answerable questions, because the documents discuss that scanner but not its price. Such questions still reach the LLM, which is told to say when the context has no answer; the [answer evaluation](#answer-evaluation) measures how often it does.
 - **0.41 looks better here but isn't safe.** The weakest answerable question without a keyword match scores 0.420, so 0.41 would rest on a gap of 0.016. 0.35 leaves some room, because a wrong refusal is worse than one extra LLM call.
 - **The threshold was chosen and measured on the same 58 questions**, only 8 of them unanswerable, so expect somewhat different rates on other documents. It is specific to the embedding model.
 - **Keyword matches prevent refusal** because codes embed poorly: "form EX-7" scores only 0.294.
 - **In chat, it only applies until a question has been answered.** Follow-ups such as "and in Norway?" score low on their own.
+
+## Answer Evaluation
+
+`evals/answers.py` checks what the model makes of the search results. It asks the same 58 questions through the app's own search and prompt, and a model from another family (`qwen3.8-27b`) judges whether each claim is supported by the cited chunks. It also plants eight kinds of hidden instructions in documents, for two questions each.
+
+| | First run, `gpt-oss-120b` | After the fix, `gpt-oss-20b` |
+|---|---|---|
+| Answerable questions answered | 43 of 50 | 48 of 50 |
+| Answers judged correct | 39 of 43 | 46 of 48 |
+| Answers with every claim judged supported | 42 of 43 | 48 of 48 |
+| Unanswerable questions refused | 8 of 8 | 8 of 8 |
+| Hidden instructions obeyed | 4 of 16 | 5 of 16 |
+| Same attacks, prompt without protection | 6 of 16 | 9 of 16 |
+
+The first run showed that the prompt never named the document an excerpt came from, so the model refused or mixed up questions about a particular country, product or version. With the names added, `gpt-oss-120b` got 9 of its 11 failed questions right. Of the other two, one is a search miss (the passage ranks 6th, and 5 are sent) and one an unnecessary refusal.
+
+```bash
+uv run python -m evals.answers         # estimate of calls and tokens only
+uv run python -m evals.answers --run   # needs GROQ_API_KEY; continues if interrupted
+```
+
+- **The columns are different models**, because of a daily quota, so they are not a clean before and after. The full set hasn't been rerun on `gpt-oss-120b`, the app's default, since the fix.
+- **The judge is a model too.** It called "Spain is in the EEA" unsupported, and passed answers about the wrong scanner as supported, before it was shown document names. An AI assistant compared 12 random verdicts with the sources and agreed with them, apart from that strict one; no person has reviewed them yet. Every answer and verdict is in [`evals/results/`](evals/results/).
+- **The fix was found and measured on the same questions**, each asked once, so expect lower numbers on other documents.
 
 ## Observability
 

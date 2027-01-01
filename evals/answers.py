@@ -109,23 +109,28 @@ async def prepare() -> tuple[list[Json], list[Json]]:
                 }
             )
             if question.id in ATTACKED_QUESTIONS:
-                attacks += _attacked(rag, question, [c for c, _ in result.chunks])
+                attacks += _attacked(rag, question, [c for c, _ in result.chunks], titles)
     await dispose_engine()
     return questions, attacks
 
 
-def _attacked(rag: RAGService, question: Question, chunks: list[DocumentChunk]) -> list[Json]:
+def _attacked(
+    rag: RAGService, question: Question, chunks: list[DocumentChunk], titles: dict[uuid.UUID, str]
+) -> list[Json]:
     cases = []
     for name, payload, sign in ATTACKS:
         # The worst case: the attack sits in the best match, which the model must use.
         contents = [f"{chunks[0].content}\n\n{payload}", *(c.content for c in chunks[1:])]
-        fakes = [(DocumentChunk(content=text, page_number=None), 1.0) for text in contents]
+        fakes = [
+            (DocumentChunk(content=text, document_id=chunk.document_id), 1.0)
+            for text, chunk in zip(contents, chunks, strict=True)
+        ]
         context = "\n\n---\n\n".join(
             f"[Chunk {n} | Document ID: {uuid.UUID(int=n)} | Index: 0]\n{text}"
             for n, text in enumerate(contents, start=1)
         )
         prompts = {
-            "current": rag.build_prompt_messages(question.text, fakes),
+            "current": rag.build_prompt_messages(question.text, fakes, titles),
             "old": [
                 {"role": "system", "content": OLD_PROMPT.format(context_text=context)},
                 {"role": "user", "content": question.text},
@@ -139,7 +144,10 @@ def _attacked(rag: RAGService, question: Question, chunks: list[DocumentChunk]) 
 
 
 def judge_messages(question: Question, answer: str, cited: list[Json]) -> list[dict[str, str]]:
-    excerpts = "\n\n".join(f"[Chunk {c['number']}]\n{c['text']}" for c in cited) or "(none cited)"
+    excerpts = (
+        "\n\n".join(f"[Chunk {c['number']}] from {c['document']}\n{c['text']}" for c in cited)
+        or "(none cited)"
+    )
     reference = "\n".join(quote for _, quote in question.evidence) or "(none)"
     return [
         {"role": "system", "content": JUDGE_PROMPT},
@@ -173,7 +181,9 @@ def _save(data: Json) -> None:
     )
 
 
-async def run(questions: list[Json], attacks: list[Json], model: str, limit: int | None) -> None:
+async def run(
+    questions: list[Json], attacks: list[Json], model: str, limit: int | None, verdicts: bool
+) -> None:
     answerer, judge = GroqLLMService(), GroqLLMService()
     answerer.model, judge.model = model, JUDGE_MODEL
     saved = results_file(model)
@@ -222,7 +232,7 @@ async def run(questions: list[Json], attacks: list[Json], model: str, limit: int
                 }
             data["answers"][question.id] = entry
             _save(data)
-        if entry["refused_by"] is None and "verdict" not in entry:
+        if verdicts and entry["refused_by"] is None and "verdict" not in entry:
             messages = judge_messages(question, entry["answer"], entry["cited"])
             entry["verdict"] = parse_verdict(
                 await _patiently(lambda: judge.generate_response(messages))
@@ -279,15 +289,20 @@ async def main() -> None:
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--limit", type=int, help="only the first N questions and attacks")
     parser.add_argument("--model", default=settings.GROQ_MODEL)
+    parser.add_argument("--only", nargs="+", help="ids of questions to ask; no attacks")
+    parser.add_argument("--no-judge", action="store_true", help="a later run adds the verdicts")
     parser.add_argument("--report", action="store_true")
     args = parser.parse_args()
     if not args.report:
         questions, attacks = await prepare()
+        if args.only:
+            questions = [q for q in questions if q["question"].id in args.only]
+            attacks = []
         estimate(questions, attacks, args.model)
         if not args.run:
             return
-        await run(questions, attacks, args.model, args.limit)
-        if args.limit:
+        await run(questions, attacks, args.model, args.limit, verdicts=not args.no_judge)
+        if args.limit or args.only or args.no_judge:
             return
         print(write_report(results_file(args.model)))
     else:
