@@ -39,3 +39,6 @@ coverage.xml
 
 # Planning notes, kept local
 docs/
+
+# Sample files for trying out the app
+/test_docs/

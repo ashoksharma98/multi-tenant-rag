@@ -1,8 +1,9 @@
 export type AnswerPart = { type: "text"; text: string; bold: boolean } | { type: "citation"; numbers: number[] };
 
 // The same forms as the backend accepts (app/services/citations.py): [Chunk 2],
-// [Chunk 1, Chunk 3], [chunk 1, 3], [Chunk 2 | Page 4], and the 【】 some models use.
-const CITATION = /([ \t]*)[[【]\s*chunks?\s+(\d+(?:\s*(?:,|and|&)\s*(?:chunk\s+)?\d+)*)\s*(?:\|[^\]】]*)?[\]】]/gi;
+// [Chunk 1, Chunk 3], [chunk 1, 3], [Chunk 2 | Page 4], the 【】 some models use, and
+// a marker copied with its code: 【05662e005d5b6c30 Chunk 2】.
+const CITATION = /([ \t]*)[[【]\s*(?:[0-9a-f]{16}\s+)?chunks?\s+(\d+(?:\s*(?:,|and|&)\s*(?:chunk\s+)?\d+)*)\s*(?:\|[^\]】]*)?[\]】]/gi;
 const BOLD = /\*\*(?=\S)(.+?)(?<=\S)\*\*/g;
 
 function splitCitations(text: string, bold: boolean): AnswerPart[] {

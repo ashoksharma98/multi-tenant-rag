@@ -43,9 +43,10 @@ def test_valid_citations_carry_page_and_supporting_quote() -> None:
         ("Made up [Chunk 7].", "Made up.", [], [7]),
         ("Zero [Chunk 0] here.", "Zero here.", [], [0]),
         ("Mixed [Chunk 1, Chunk 9].", "Mixed [Chunk 1].", [1], [9]),
-        ("Both [Chunk 1, 2].", "Both [Chunk 1, 2].", [1, 2], []),
-        ("Header [Chunk 2 | Page 3 | Index: 8].", "Header [Chunk 2 | Page 3 | Index: 8].", [2], []),
-        ("Brackets 【Chunk 2】 and 【Chunk 5】.", "Brackets 【Chunk 2】 and.", [2], [5]),
+        ("Both [Chunk 1, 2].", "Both [Chunk 1][Chunk 2].", [1, 2], []),
+        ("Header [Chunk 2 | Page 3 | Index: 8].", "Header [Chunk 2].", [2], []),
+        ("Brackets 【Chunk 2】 and 【Chunk 5】.", "Brackets [Chunk 2] and.", [2], [5]),
+        ("Copied 【05662e005d5b6c30 Chunk 1】.", "Copied [Chunk 1].", [1], []),
         ("None at all.", "None at all.", [], []),
     ],
 )
@@ -62,6 +63,7 @@ def test_citations_of_unretrieved_chunks_are_removed(
 
 def test_strip_citations() -> None:
     assert strip_citations("A [Chunk 1]. B [chunks 2, 3]!") == "A. B!"
+    assert strip_citations("A【05662e005d5b6c30 Chunk 1】.") == "A."
 
 
 def test_long_quotes_are_shortened() -> None:

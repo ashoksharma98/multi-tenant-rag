@@ -1,19 +1,19 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SendHorizontal } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { chatApi } from "@/api/chat";
 import { ApiError } from "@/api/client";
 import type { ChatMessageResultResponse, ChatSessionDetailResponse } from "@/api/types";
-import { MessageBubble } from "@/components/chat/MessageBubble";
+import { Composer } from "@/components/chat/Composer";
+import { AnswerBlock, QuestionBubble, Thinking } from "@/components/chat/Messages";
 import { AnswerText } from "@/components/chat/AnswerText";
 import { RefusedNote } from "@/components/chat/RefusedNote";
 import { SourceList } from "@/components/chat/SourceList";
 import { Alert } from "@/components/ui/Alert";
-import { Button } from "@/components/ui/Button";
-import { Spinner } from "@/components/ui/Spinner";
-import { Textarea } from "@/components/ui/Input";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
+import { useTitle } from "@/lib/useTitle";
 
 const MAX_MESSAGE_LENGTH = 4000; // must match ChatMessageRequest.message max_length
 
@@ -28,6 +28,7 @@ function SessionBody({ sessionId }: { sessionId: string }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const opened = useRef(false);
   const [draft, setDraft] = useState("");
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   // History from the API doesn't carry sources, so keep those of this visit's
@@ -44,6 +45,8 @@ function SessionBody({ sessionId }: { sessionId: string }) {
   // The server names a chat after its first question. The list is reloaded after every reply.
   const { data: sessions } = useQuery({ queryKey: ["chat", "sessions"], queryFn: chatApi.listSessions });
   const title = sessions?.find((s) => s.id === sessionId)?.title ?? session?.title;
+
+  useTitle(title ?? "Chat");
 
   const send = useMutation({
     mutationFn: (message: string) => chatApi.sendMessage(sessionId, message),
@@ -77,27 +80,22 @@ function SessionBody({ sessionId }: { sessionId: string }) {
 
   const messageCount = session?.messages.length ?? 0;
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // Opening a chat jumps to its end; new messages scroll there.
+    bottomRef.current?.scrollIntoView({ behavior: opened.current ? "smooth" : "instant", block: "end" });
+    if (messageCount > 0) opened.current = true;
   }, [messageCount, pendingMessage]);
 
-  function submit() {
-    const text = draft.trim();
-    if (!text || send.isPending) return;
+  function submit(text: string) {
     setDraft("");
     send.mutate(text);
   }
 
-  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      submit();
-    }
-  }
-
   if (isLoading) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <Spinner className="size-6" />
+      <div className="mx-auto w-full max-w-2xl space-y-6 px-4 py-10" role="status" aria-label="Loading">
+        <Skeleton className="ml-auto h-10 w-1/2 rounded-2xl" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-3/4" />
       </div>
     );
   }
@@ -111,74 +109,68 @@ function SessionBody({ sessionId }: { sessionId: string }) {
   }
 
   return (
-    <div className="flex h-full max-h-[calc(100vh-8rem)] min-h-[32rem] flex-col">
-      <header className="border-b border-slate-200 bg-white px-4 py-3">
-        <h1 className="truncate text-sm font-semibold text-slate-900">{title}</h1>
+    <div className="flex h-full flex-col">
+      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-4">
+        <Link
+          to="/chat"
+          aria-label="All chats"
+          className="-ml-2 flex size-9 items-center justify-center rounded-lg text-ink-soft hover:bg-wash md:hidden"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+        </Link>
+        <h1 className="truncate font-medium text-ink">{title}</h1>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
-        {session.messages.length === 0 && !pendingMessage && (
-          <p className="py-10 text-center text-sm text-slate-400">Ask a question about your documents.</p>
-        )}
-        {session.messages.map((m, i) => {
-          const result = results[i];
-          return (
-            <div key={m.id}>
-              <MessageBubble role={m.role}>
-                {m.role === "user" ? (
-                  m.content
-                ) : (
+      <div className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
+        <div className="mx-auto w-full max-w-2xl space-y-8 px-4 py-8">
+          {session.messages.length === 0 && !pendingMessage && (
+            <div className="animate-rise py-16 text-center">
+              <p className="text-lg font-semibold tracking-tight text-ink">What do you want to know?</p>
+              <p className="mt-1 text-ink-soft">Answers come only from your workspace&apos;s documents.</p>
+            </div>
+          )}
+          {session.messages.map((m, i) => {
+            const result = results[i];
+            if (m.role === "user") return <QuestionBubble key={m.id}>{m.content}</QuestionBubble>;
+            return (
+              // Only a reply that just arrived is animated, not the whole history.
+              <div key={m.id} className={result && "animate-rise"}>
+                <AnswerBlock>
                   <AnswerText
                     text={m.content}
                     listId={`reply-${i}`}
                     sourceCount={result?.sources.length ?? 0}
                     check={result ?? null}
                   />
-                )}
-              </MessageBubble>
-              {result && (
-                <div className="pl-11">
-                  {result.refused && <RefusedNote />}
-                  <SourceList id={`reply-${i}`} sources={result.sources} check={result} />
-                </div>
-              )}
+                </AnswerBlock>
+                {result?.refused && <RefusedNote />}
+                {result && <SourceList id={`reply-${i}`} sources={result.sources} check={result} />}
+              </div>
+            );
+          })}
+          {pendingMessage && (
+            <div className="animate-rise space-y-8">
+              <QuestionBubble>{pendingMessage}</QuestionBubble>
+              <Thinking />
             </div>
-          );
-        })}
-        {pendingMessage && (
-          <>
-            <MessageBubble role="user">{pendingMessage}</MessageBubble>
-            <MessageBubble role="assistant">
-              <span className="inline-flex items-center gap-2 text-slate-400">
-                <Spinner className="size-4" /> Thinking…
-              </span>
-            </MessageBubble>
-          </>
-        )}
-        <div ref={bottomRef} />
+          )}
+          <div ref={bottomRef} />
+        </div>
       </div>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-        className="flex items-end gap-2 border-t border-slate-200 bg-white p-3"
-      >
-        <Textarea
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKeyDown}
-          rows={2}
+      <div className="mx-auto w-full max-w-2xl shrink-0 px-4 pb-4">
+        <Composer
+          label="Message"
+          placeholder="Ask about your documents"
           maxLength={MAX_MESSAGE_LENGTH}
-          placeholder="Ask a question… (Enter to send, Shift+Enter for a new line)"
-          aria-label="Message"
-          className="resize-none"
+          value={draft}
+          onChange={setDraft}
+          onSubmit={submit}
+          busy={send.isPending}
+          submitLabel="Send message"
+          autoFocus
         />
-        <Button type="submit" disabled={!draft.trim()} loading={send.isPending} aria-label="Send message">
-          <SendHorizontal className="size-4" aria-hidden />
-        </Button>
-      </form>
+      </div>
     </div>
   );
 }

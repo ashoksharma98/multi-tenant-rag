@@ -18,7 +18,7 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     i++;
   }
-  return `${value.toFixed(1)} ${units[i]}`;
+  return `${Number(value.toFixed(1))} ${units[i]}`;
 }
 
 /** "in 3 days" / "2 hours ago", for trial/refill countdowns. */
@@ -43,5 +43,23 @@ export function formatRelativeToNow(iso: string): string {
 export function formatLocation(chunk: { page_number: number | null; section: string | null; chunk_index?: number }): string {
   if (chunk.page_number !== null) return `page ${chunk.page_number}`;
   if (chunk.section !== null) return `"${chunk.section}"`;
-  return chunk.chunk_index === undefined ? "" : `segment ${chunk.chunk_index + 1}`;
+  return chunk.chunk_index === undefined ? "" : `passage ${chunk.chunk_index + 1}`;
+}
+
+export function formatDuration(ms: number): string {
+  if (ms === 0) return "–"; // not measured, as for documents
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+const ACTIVITIES: Record<string, string> = {
+  "documents.upload": "Document",
+  "rag.chat": "Question",
+  "rag.chat.stream": "Question",
+  "chat.message": "Chat",
+  search: "Search",
+};
+
+/** A usage log's endpoint in plain words. */
+export function formatActivity(endpoint: string): string {
+  return ACTIVITIES[endpoint] ?? endpoint;
 }

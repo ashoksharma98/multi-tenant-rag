@@ -3,7 +3,7 @@ import type { DocumentStatus } from "@/api/types";
 
 const CONFIG: Record<DocumentStatus, { label: string; tone: BadgeTone }> = {
   pending: { label: "Queued", tone: "neutral" },
-  processing: { label: "Processing", tone: "info" },
+  processing: { label: "Processing", tone: "active" },
   completed: { label: "Ready", tone: "success" },
   failed: { label: "Failed", tone: "danger" },
 };

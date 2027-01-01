@@ -8,9 +8,10 @@ from dataclasses import dataclass
 from app.models.document import DocumentChunk
 
 # [Chunk 2], [Chunk 1, Chunk 3], [chunk 1, 3], a copied context header like
-# [Chunk 2 | Page 4], and the 【】 brackets some models use.
+# [Chunk 2 | Page 4], the 【】 brackets some models use, and the excerpt marker's
+# code copied along: 【05662e005d5b6c30 Chunk 2】.
 _MARKER = re.compile(
-    r"[\[【]\s*chunks?\s+(\d+(?:\s*(?:,|and|&)\s*(?:chunk\s+)?\d+)*)\s*(?:\|[^\]】]*)?[\]】]",
+    r"[\[【]\s*(?:[0-9a-f]{16}\s+)?chunks?\s+(\d+(?:\s*(?:,|and|&)\s*(?:chunk\s+)?\d+)*)\s*(?:\|[^\]】]*)?[\]】]",
     re.IGNORECASE,
 )
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -57,8 +58,7 @@ def resolve_citations(answer: str, chunks: Sequence[DocumentChunk]) -> CitedAnsw
                     section=chunk.section,
                     quote=_best_quote(chunk.content, claim),
                 )
-        if len(valid) == len(numbers):
-            return marker[0]
+        # Always in our own form: the answer also becomes history for the next question.
         return "".join(f"[Chunk {n}]" for n in valid)
 
     text = _MARKER.sub(check, answer)

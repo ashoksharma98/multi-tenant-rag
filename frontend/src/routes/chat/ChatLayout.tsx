@@ -1,12 +1,17 @@
+import { useState } from "react";
 import { NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageSquarePlus, Trash2 } from "lucide-react";
+import { SquarePen, Trash2 } from "lucide-react";
 import { chatApi } from "@/api/chat";
+import type { ChatSessionResponse } from "@/api/types";
 import { useCreateSession } from "@/components/chat/useCreateSession";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Spinner } from "@/components/ui/Spinner";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
+import { ChatEmptyState } from "./ChatEmptyState";
 
 export function ChatLayout() {
   const navigate = useNavigate();
@@ -15,7 +20,11 @@ export function ChatLayout() {
   const activeMatch = useMatch("/chat/:sessionId");
   const createSession = useCreateSession();
 
-  const { data: sessions, isLoading } = useQuery({
+  // Kept after the dialog closes, so that its text stays while it fades out.
+  const [toDelete, setToDelete] = useState<ChatSessionResponse | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const { data: sessions, error } = useQuery({
     queryKey: ["chat", "sessions"],
     queryFn: chatApi.listSessions,
   });
@@ -28,33 +37,48 @@ export function ChatLayout() {
       if (activeMatch?.params.sessionId === deletedId) navigate("/chat", { replace: true });
     },
     onError: (err) => toast.error(err.message),
+    onSettled: () => setConfirming(false),
   });
 
   return (
-    <div className="flex h-full min-h-[32rem] flex-col gap-4 md:flex-row">
-      <aside className="flex shrink-0 flex-col rounded-lg border border-slate-200 bg-white md:w-64">
-        <div className="border-b border-slate-100 p-3">
-          <Button className="w-full" onClick={() => createSession.mutate()} loading={createSession.isPending}>
-            <MessageSquarePlus className="size-4" aria-hidden /> New chat
+    <div className="flex h-full animate-fade-in">
+      {/* Small screens show either the list or a conversation. */}
+      <aside className={cn("w-full shrink-0 flex-col border-line md:flex md:w-64 md:border-r", activeMatch ? "hidden" : "flex")}>
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-line pr-2.5 pl-4">
+          <h2 className="font-medium text-ink">Chats</h2>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="New chat"
+            title="New chat"
+            onClick={() => createSession.mutate()}
+            loading={createSession.isPending}
+          >
+            <SquarePen className="size-4" aria-hidden />
           </Button>
         </div>
-        <div className="max-h-48 min-h-0 flex-1 overflow-y-auto p-2 md:max-h-none">
-          {isLoading ? (
-            <div className="flex justify-center py-6">
-              <Spinner />
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          {error ? (
+            <Alert>{error.message}</Alert>
+          ) : !sessions ? (
+            <div className="space-y-4 p-2.5" role="status" aria-label="Loading">
+              <Skeleton className="h-4 w-4/5" />
+              <Skeleton className="h-4 w-3/5" />
+              <Skeleton className="h-4 w-2/3" />
             </div>
-          ) : !sessions || sessions.length === 0 ? (
-            <p className="px-2 py-4 text-center text-xs text-slate-400">No conversations yet.</p>
+          ) : sessions.length === 0 ? (
+            <ChatEmptyState className="md:hidden" />
           ) : (
             <ul className="space-y-0.5">
               {sessions.map((s) => (
                 <li key={s.id} className="group relative">
                   <NavLink
                     to={`/chat/${s.id}`}
+                    title={s.title}
                     className={({ isActive }) =>
                       cn(
-                        "block truncate rounded-md py-2 pr-9 pl-3 text-sm",
-                        isActive ? "bg-brand-50 font-medium text-brand-700" : "text-slate-600 hover:bg-slate-100"
+                        "block truncate rounded-lg py-2 pr-9 pl-2.5 transition-colors duration-150",
+                        isActive ? "bg-wash font-medium text-ink" : "text-ink-soft hover:bg-wash/60 hover:text-ink"
                       )
                     }
                   >
@@ -62,14 +86,14 @@ export function ChatLayout() {
                   </NavLink>
                   <button
                     type="button"
-                    aria-label={`Delete conversation ${s.title}`}
-                    disabled={remove.isPending}
+                    aria-label={`Delete chat ${s.title}`}
                     onClick={() => {
-                      if (window.confirm("Delete this conversation? This cannot be undone.")) remove.mutate(s.id);
+                      setToDelete(s);
+                      setConfirming(true);
                     }}
-                    className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-slate-400 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-red-600"
+                    className="absolute top-1/2 right-1 -translate-y-1/2 rounded-md p-1.5 text-ink-faint transition hover:text-critical pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100"
                   >
-                    <Trash2 className="size-4" />
+                    <Trash2 className="size-3.5" aria-hidden />
                   </button>
                 </li>
               ))}
@@ -78,9 +102,19 @@ export function ChatLayout() {
         </div>
       </aside>
 
-      <section className="min-h-0 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50">
+      <section className={cn("min-w-0 flex-1 md:block", !activeMatch && "hidden")}>
         <Outlet />
       </section>
+
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Delete this chat?"
+        description={`"${toDelete?.title}" and its messages will be removed. This can't be undone.`}
+        confirmLabel="Delete chat"
+        loading={remove.isPending}
+        onConfirm={() => toDelete && remove.mutate(toDelete.id)}
+      />
     </div>
   );
 }

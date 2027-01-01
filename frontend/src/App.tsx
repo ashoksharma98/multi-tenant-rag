@@ -1,18 +1,21 @@
+import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { ProtectedRoute, PublicOnlyRoute } from "@/components/layout/ProtectedRoute";
 import { LoginPage } from "@/routes/auth/LoginPage";
 import { SignupPage } from "@/routes/auth/SignupPage";
 import { AcceptInvitePage } from "@/routes/auth/AcceptInvitePage";
-import { DashboardPage } from "@/routes/DashboardPage";
-import { DocumentsPage } from "@/routes/documents/DocumentsPage";
-import { DocumentDetailPage } from "@/routes/documents/DocumentDetailPage";
-import { ChatLayout } from "@/routes/chat/ChatLayout";
-import { ChatEmptyState } from "@/routes/chat/ChatEmptyState";
-import { ChatSessionView } from "@/routes/chat/ChatSessionView";
-import { ExplorePage } from "@/routes/explore/ExplorePage";
-import { TeamPage } from "@/routes/team/TeamPage";
-import { UsageLogsPage } from "@/routes/analytics/UsageLogsPage";
+
+// Each screen is loaded when it is first opened.
+const DashboardPage = lazy(() => import("@/routes/DashboardPage").then((m) => ({ default: m.DashboardPage })));
+const DocumentsPage = lazy(() => import("@/routes/documents/DocumentsPage").then((m) => ({ default: m.DocumentsPage })));
+const DocumentDetailPage = lazy(() => import("@/routes/documents/DocumentDetailPage").then((m) => ({ default: m.DocumentDetailPage })));
+const ChatLayout = lazy(() => import("@/routes/chat/ChatLayout").then((m) => ({ default: m.ChatLayout })));
+const ChatEmptyState = lazy(() => import("@/routes/chat/ChatEmptyState").then((m) => ({ default: m.ChatEmptyState })));
+const ChatSessionView = lazy(() => import("@/routes/chat/ChatSessionView").then((m) => ({ default: m.ChatSessionView })));
+const ExplorePage = lazy(() => import("@/routes/explore/ExplorePage").then((m) => ({ default: m.ExplorePage })));
+const TeamPage = lazy(() => import("@/routes/team/TeamPage").then((m) => ({ default: m.TeamPage })));
+const UsageLogsPage = lazy(() => import("@/routes/analytics/UsageLogsPage").then((m) => ({ default: m.UsageLogsPage })));
 
 export default function App() {
   return (

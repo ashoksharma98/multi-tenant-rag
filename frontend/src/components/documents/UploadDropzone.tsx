@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
-import { UploadCloud } from "lucide-react";
+import { Upload } from "lucide-react";
 import { ACCEPTED_DOCUMENT_TYPES, MAX_UPLOAD_SIZE_BYTES } from "@/api/documents";
-import { Spinner } from "@/components/ui/Spinner";
+import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 
@@ -51,35 +51,30 @@ export function UploadDropzone({ onFile, onReject, uploading }: UploadDropzonePr
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
       className={cn(
-        "flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-6 py-8 text-center transition-colors",
-        dragging ? "border-brand-400 bg-brand-50" : "border-slate-300 bg-white"
+        "relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-xl border border-dashed px-5 py-6 transition-colors duration-200",
+        dragging ? "border-ink bg-wash" : "border-line-strong"
       )}
     >
-      {uploading ? <Spinner className="size-6" /> : <UploadCloud className="size-6 text-slate-400" aria-hidden />}
-      <p className="text-sm text-slate-700">
-        {uploading ? (
-          "Uploading…"
-        ) : (
-          <>
-            Drag a file here, or{" "}
-            <button
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              className="font-medium text-brand-600 hover:underline"
-            >
-              browse
-            </button>
-          </>
-        )}
-      </p>
-      <p className="text-xs text-slate-500">
-        {ACCEPTED_DOCUMENT_TYPES.join(", ")} · up to {formatBytes(MAX_UPLOAD_SIZE_BYTES)}
-      </p>
+      <div aria-live="polite">
+        <p className="font-medium text-ink">
+          {uploading ? "Uploading…" : dragging ? "Drop to upload" : "Drop a file here"}
+        </p>
+        <p className="mt-0.5 text-ink-soft">PDF, text or Markdown, up to {formatBytes(MAX_UPLOAD_SIZE_BYTES)}</p>
+      </div>
+      <Button variant="secondary" disabled={uploading} onClick={() => inputRef.current?.click()}>
+        <Upload className="size-4" aria-hidden /> Choose a file
+      </Button>
+      {uploading && (
+        <div className="absolute inset-x-0 bottom-0 h-0.5 animate-fade-in bg-line" aria-hidden>
+          <div className="h-full w-1/3 animate-slide bg-ink" />
+        </div>
+      )}
       <input
         ref={inputRef}
         type="file"
         accept={ACCEPTED_DOCUMENT_TYPES.join(",")}
         className="sr-only"
+        tabIndex={-1}
         aria-label="Upload a document"
         onChange={(e) => {
           handleFiles(e.target.files);

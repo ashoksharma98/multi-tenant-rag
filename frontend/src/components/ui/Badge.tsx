@@ -1,25 +1,22 @@
-import type { ComponentProps } from "react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
-export type BadgeTone = "neutral" | "success" | "warning" | "danger" | "info";
+export type BadgeTone = "neutral" | "success" | "warning" | "danger" | "active";
 
-const tones: Record<BadgeTone, string> = {
-  neutral: "bg-slate-100 text-slate-700",
-  success: "bg-emerald-50 text-emerald-700",
-  warning: "bg-amber-50 text-amber-700",
-  danger: "bg-red-50 text-red-700",
-  info: "bg-brand-50 text-brand-700",
+const dots: Record<BadgeTone, string> = {
+  neutral: "bg-line-strong",
+  success: "bg-positive",
+  warning: "bg-caution",
+  danger: "bg-critical",
+  active: "bg-ink animate-breathe",
 };
 
-export function Badge({
-  tone = "neutral",
-  className,
-  ...rest
-}: ComponentProps<"span"> & { tone?: BadgeTone }) {
+/** A status: a colored dot and its name, so it never depends on color alone. */
+export function Badge({ tone = "neutral", children }: { tone?: BadgeTone; children: ReactNode }) {
   return (
-    <span
-      className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium", tones[tone], className)}
-      {...rest}
-    />
+    <span className={cn("flex w-fit items-center gap-2 whitespace-nowrap", tone === "danger" ? "text-critical" : "text-ink-soft")}>
+      <span className={cn("size-1.5 shrink-0 rounded-full", dots[tone])} aria-hidden />
+      {children}
+    </span>
   );
 }

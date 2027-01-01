@@ -1,19 +1,22 @@
-import { MessageSquarePlus, MessagesSquare } from "lucide-react";
+import { MessagesSquare } from "lucide-react";
 import { useCreateSession } from "@/components/chat/useCreateSession";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { cn } from "@/lib/cn";
+import { useTitle } from "@/lib/useTitle";
 
-export function ChatEmptyState() {
+export function ChatEmptyState({ className }: { className?: string }) {
+  useTitle("Chat");
   const createSession = useCreateSession();
   return (
-    <div className="flex h-full items-center justify-center">
+    <div className={cn("flex h-full items-center justify-center", className)}>
       <EmptyState
         icon={MessagesSquare}
         title="Chat with your documents"
-        description="Start a conversation and get answers grounded in your uploaded documents, with sources."
+        description="Ask in your own words, then follow up. Each answer shows the passages it came from."
         action={
           <Button onClick={() => createSession.mutate()} loading={createSession.isPending}>
-            <MessageSquarePlus className="size-4" aria-hidden /> Start a conversation
+            Start a chat
           </Button>
         }
       />
