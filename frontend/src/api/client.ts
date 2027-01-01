@@ -25,6 +25,19 @@ export function extractMessage(status: number, body: ApiErrorBody | null): strin
   return `Request failed (${status}).`;
 }
 
+/** What to tell the user about a failed response. */
+export async function errorFrom(res: Response): Promise<ApiError> {
+  const body = (await res.json().catch(() => null)) as ApiErrorBody | null;
+  let message = extractMessage(res.status, body);
+  const wait = Number(res.headers.get("Retry-After"));
+  if (res.status === 429 && wait > 0) {
+    message += ` (${wait < 90 ? `${wait} second${wait === 1 ? "" : "s"}` : `${Math.ceil(wait / 60)} minutes`} left.)`;
+  }
+  // Only unexpected errors carry an id. It finds the matching entry in the server's log.
+  if (body?.request_id) message = `Something went wrong on the server. Reference: ${body.request_id}`;
+  return new ApiError(res.status, body, message);
+}
+
 // Refresh tokens rotate on use (single-use) -- if two requests both 401 at
 // once and each independently called /auth/refresh, the second call would
 // find the token already rotated out from under it and fail. Sharing one
@@ -33,6 +46,7 @@ export function extractMessage(status: number, body: ApiErrorBody | null): strin
 // their own copy: the server treats a second use as theft and ends the session.
 let refreshPromise: Promise<string | null> | null = null;
 
+/** The new access token, or null if the session is over. Throws if the server could not be asked. */
 async function performRefresh(): Promise<string | null> {
   const before = useAuthStore.getState();
   await useAuthStore.persist.rehydrate();
@@ -43,23 +57,26 @@ async function performRefresh(): Promise<string | null> {
   const refreshToken = latest.refreshToken;
   if (!refreshToken) return null;
 
+  let res: Response;
   try {
-    const res = await fetch(`${API_PREFIX}/auth/refresh`, {
+    res = await fetch(`${API_PREFIX}/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken }),
     });
-    if (!res.ok) {
-      useAuthStore.getState().clearSession();
-      return null;
-    }
-    const data = (await res.json()) as TokenResponse;
-    useAuthStore.getState().setSession(data);
-    return data.access_token;
   } catch {
+    throw new ApiError(0, null, extractMessage(0, null));
+  }
+  // Being offline, rate limited or hitting a server error says nothing about the
+  // session, so only an actual rejection logs the user out.
+  if (res.status === 429 || res.status >= 500) throw await errorFrom(res);
+  if (!res.ok) {
     useAuthStore.getState().clearSession();
     return null;
   }
+  const data = (await res.json()) as TokenResponse;
+  useAuthStore.getState().setSession(data);
+  return data.access_token;
 }
 
 export function refreshAccessToken(): Promise<string | null> {
@@ -114,13 +131,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   if (res.status === 204) return undefined as T;
 
+  if (!res.ok) throw await errorFrom(res);
+
   const contentType = res.headers.get("content-type") ?? "";
   const data = contentType.includes("application/json") ? await res.json().catch(() => null) : null;
-
-  if (!res.ok) {
-    throw new ApiError(res.status, data, extractMessage(res.status, data));
-  }
-
   return data as T;
 }
 

@@ -148,7 +148,7 @@ frontend/
 ### Prerequisites
 
 - Python 3.12+ and [`uv`](https://docs.astral.sh/uv/)
-- Node.js 20+
+- Node.js 22.12+ (an even-numbered release)
 - Docker (for Redis — or run Redis natively if you prefer)
 - A PostgreSQL database with the `vector` extension, version 0.8 or later (a managed provider like [Neon](https://neon.tech) works out of the box; the first migration runs `CREATE EXTENSION vector`)
 - API keys for at least one LLM provider (Groq and/or Azure OpenAI) — Azure OpenAI is also required for embeddings

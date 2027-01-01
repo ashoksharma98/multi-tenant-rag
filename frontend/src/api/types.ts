@@ -186,4 +186,6 @@ export interface TenantUsageSummary {
 
 export interface ApiErrorBody {
   detail?: string | { msg: string }[] | unknown;
+  /** Sent with unexpected errors (500). */
+  request_id?: string;
 }

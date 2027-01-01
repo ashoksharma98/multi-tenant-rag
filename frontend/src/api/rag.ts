@@ -1,6 +1,6 @@
-import { API_PREFIX, extractMessage, refreshAccessToken } from "./client";
+import { API_PREFIX, errorFrom, refreshAccessToken } from "./client";
 import { useAuthStore } from "@/store/authStore";
-import type { ApiErrorBody, CitationCheck, SearchResultChunk } from "./types";
+import type { CitationCheck, SearchResultChunk } from "./types";
 
 export interface RagStreamHandlers {
   onSources?: (sources: SearchResultChunk[]) => void;
@@ -62,7 +62,13 @@ export async function streamRagChat(
   }
 
   if (res.status === 401) {
-    const newToken = await refreshAccessToken();
+    let newToken: string | null;
+    try {
+      newToken = await refreshAccessToken();
+    } catch (err) {
+      handlers.onError?.((err as Error).message);
+      return;
+    }
     if (!newToken) {
       handlers.onError?.("Your session expired. Please log in again.");
       return;
@@ -77,8 +83,7 @@ export async function streamRagChat(
   }
 
   if (!res.ok || !res.body) {
-    const data: ApiErrorBody | null = await res.json().catch(() => null);
-    handlers.onError?.(extractMessage(res.status, data));
+    handlers.onError?.((await errorFrom(res)).message);
     return;
   }
 
