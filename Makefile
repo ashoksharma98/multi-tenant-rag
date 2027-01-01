@@ -1,5 +1,5 @@
 # Without make (e.g. on Windows), run the commands directly.
-.PHONY: up migrate lint hooks test-services test eval eval-embed
+.PHONY: up migrate lint hooks test-services test eval eval-answers eval-embed
 
 up:
 	docker compose up --build
@@ -25,6 +25,10 @@ test: test-services
 # Retrieval metrics on the labelled corpus. Needs no API key.
 eval: test-services
 	uv run python -m evals.run_eval
+
+# Answer quality, with real LLM calls through Groq. Prints an estimate first.
+eval-answers: test-services
+	uv run python -m evals.answers --run
 
 # Re-embed after changing the corpus, questions, chunker or model. Uses Azure from .env.
 eval-embed:
